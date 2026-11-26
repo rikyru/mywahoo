@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from app.bodycomp import daily_weighins, is_repush, weighin_changes
+from app import bodycomp
 from app.db import BodyMeasure
 
 
@@ -46,3 +47,13 @@ def test_is_repush_needs_same_impedance():
     a = _m(datetime(2026, 11, 1), 81.4, 520)
     assert is_repush(a, _m(datetime(2026, 11, 2), 81.4, 520))
     assert not is_repush(a, _m(datetime(2026, 11, 2), 81.4, 530))   # stesso peso, pesata nuova
+
+
+def test_other_person_on_the_scale_is_recognised():
+    own = [81.6, 81.8, 82.0, 81.2, 81.4, 81.25, 80.8]
+    assert bodycomp.is_other_person(52.0, own)          # la compagna
+    assert bodycomp.is_other_person(55.5, own)
+    assert not bodycomp.is_other_person(79.5, own)      # oscillazione / calo vero
+    assert not bodycomp.is_other_person(84.0, own)
+    assert bodycomp.is_other_person(53.0, [], fallback=81.0)   # niente storico: profilo
+    assert not bodycomp.is_other_person(53.0, [])               # niente di niente: si accetta

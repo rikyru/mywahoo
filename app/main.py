@@ -3374,6 +3374,18 @@ async def webhook_body(request: Request, background: BackgroundTasks):
     if not vals.get("weight_kg"):
         return JSONResponse({"error": "peso mancante"}, status_code=400)
 
+    # qualcun altro sulla bilancia: scartata prima di tutto, se no entro 5 minuti
+    # sovrascriverebbe la pesata dell'atleta (e il peso del profilo)
+    with Session(engine) as session:
+        own = session.exec(select(BodyMeasure.weight_kg).where(
+            BodyMeasure.measured_at >= datetime.utcnow() - timedelta(days=60),
+            BodyMeasure.weight_kg != None)).all()  # noqa: E711
+    if bodycomp.is_other_person(vals["weight_kg"], list(own),
+                                profilemod.load().get("weight_kg")):
+        logger.info("Body webhook: %.1f kg lontano dal peso dell'atleta, pesata di un'altra "
+                    "persona ignorata", vals["weight_kg"])
+        return JSONResponse({"status": "ok", "ignorato": "altra persona"})
+
     # The scale only sends weight + impedance instantly; the other metrics are
     # derived (ESPHome recomputes them on a slow poll, so pushed values are
     # often stale/missing). We recompute them here from weight+impedance+profile

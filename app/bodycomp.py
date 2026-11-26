@@ -213,6 +213,23 @@ def is_repush(a, b) -> bool:
     return same_w and all(getattr(a, c) == getattr(b, c) for c in _COLS)
 
 
+# una pesata così lontana dal proprio peso non è dell'atleta (qualcun altro è salito
+# sulla bilancia): le oscillazioni vere stanno in 2-3 kg, un dimagrimento si segue
+# perché il riferimento è la mediana delle pesate recenti
+OTHER_PERSON_KG = 10.0
+
+
+def is_other_person(weight: float | None, recent: list[float], fallback: float | None = None) -> bool:
+    """True se `weight` è di un'altra persona: dista più di OTHER_PERSON_KG dalla
+    mediana delle pesate recenti (o dal peso del profilo se non ce ne sono)."""
+    if weight is None:
+        return False
+    vals = sorted(v for v in recent if v)
+    ref = (vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2) \
+        if vals else fallback
+    return bool(ref) and abs(weight - ref) > OTHER_PERSON_KG
+
+
 def daily_weighins(rows: list) -> list[dict]:
     """Letture della bilancia (dalla più vecchia) -> una pesata per giorno:
     i re-invii identici sono scartati, più pesate vere nello stesso giorno sono
