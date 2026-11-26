@@ -167,6 +167,11 @@ class Conversation(SQLModel, table=True):
     title: str = ""
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow, index=True)
+    # coach: finestra scelta {win, from, to, day} e istantanea dei dati del periodo
+    # mandata al primo messaggio; ai successivi (anche giorni dopo) si rimanda
+    # identica, così il provider la prende dalla cache, più le sole novità
+    window_json: str = ""
+    snapshot: str = ""
 
 
 class ChatMessage(SQLModel, table=True):
@@ -361,6 +366,7 @@ _MIGRATIONS = {
                     ("reason", "TEXT DEFAULT ''"), ("proposal_json", "TEXT"),
                     ("moved_from", "TEXT DEFAULT ''")],
     "trainingplan": [("conversation_id", "INTEGER")],
+    "conversation": [("window_json", "TEXT DEFAULT ''"), ("snapshot", "TEXT DEFAULT ''")],
     "climbeffort": [("kind", "TEXT DEFAULT 'climb'"), ("path_json", "TEXT DEFAULT '[]'")],
     "customsegment": [("source_workout_id", "INTEGER")],
     "program": [("readiness_json", "TEXT DEFAULT ''"), ("season_json", "TEXT DEFAULT ''"),

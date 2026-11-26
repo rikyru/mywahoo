@@ -342,7 +342,7 @@
     try {
       const r = await fetch("/analyze/chat", { method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: msg, conversation_id: conv, win: "30" }) });
+        body: JSON.stringify({ message: msg, conversation_id: conv }) });
       const d = await r.json();
       if (d.error) { thinking.textContent = "⚠️ " + d.error; return; }
       thinking.innerHTML = window.renderMd(d.reply || "(nessuna risposta)");

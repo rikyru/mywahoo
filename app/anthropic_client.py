@@ -288,7 +288,8 @@ def _run_tool(executor, name: str, args: dict) -> str:
     return result if isinstance(result, str) else _dumps(result)
 
 
-async def _openai_tools(system, messages, tools, executor, model, max_rounds) -> str:
+async def _openai_tools(system, messages, tools, executor, model, max_rounds,
+                        cache_key: str | None = None) -> str:
     oai_tools = [{"type": "function", "function": {
         "name": t["name"], "description": t["description"],
         "parameters": t["parameters"]}} for t in tools]
@@ -298,6 +299,12 @@ async def _openai_tools(system, messages, tools, executor, model, max_rounds) ->
 
     def _payload(with_tools: bool) -> dict:
         p = {"model": model, "max_completion_tokens": MAX_TOKENS, "messages": msgs}
+        if cache_key:
+            # stessa conversazione -> stesso prefisso (istantanea dei dati): con la
+            # conservazione a 24 h la si riprende il giorno dopo pagando i token in cache
+            p["prompt_cache_key"] = cache_key[:64]
+            if _CACHE_24H["ok"]:
+                p["prompt_cache_retention"] = "24h"
         if with_tools:
             p["tools"] = oai_tools
         if model.startswith(OPENAI_REASONING_PREFIXES):
@@ -309,7 +316,13 @@ async def _openai_tools(system, messages, tools, executor, model, max_rounds) ->
         return p
 
     for _ in range(max_rounds):
-        data = await _post(OPENAI_API_URL, _payload(True), headers, "OpenAI")
+        try:
+            data = await _post(OPENAI_API_URL, _payload(True), headers, "OpenAI")
+        except AnthropicError as e:
+            if not (cache_key and _CACHE_24H["ok"] and "prompt_cache_retention" in str(e)):
+                raise
+            _CACHE_24H["ok"] = False           # modello senza cache a 24 h: si va senza
+            data = await _post(OPENAI_API_URL, _payload(True), headers, "OpenAI")
         _log_usage("OpenAI", data, "openai")
         choice = (data.get("choices") or [{}])[0].get("message") or {}
         tcs = choice.get("tool_calls")
@@ -367,9 +380,12 @@ async def _anthropic_tools(system, messages, tools, executor, model, cache, max_
                    if b.get("type") == "text")
 
 
+_CACHE_24H = {"ok": True}
+
+
 async def _call_with_tools(system: str, messages: list, tools: list, executor,
                            cache: bool = False, fallback_system: str | None = None,
-                           max_rounds: int = 4) -> str:
+                           max_rounds: int = 4, cache_key: str | None = None) -> str:
     """Grounded Q&A where the model pulls full-resolution detail ON DEMAND via
     `tools` instead of getting everything up front — so the base prompt stays
     small and the window can grow without bloating it.
@@ -382,7 +398,8 @@ async def _call_with_tools(system: str, messages: list, tools: list, executor,
     provider, model = effective_provider(), effective_model()
     try:
         if provider == "openai":
-            text = await _openai_tools(system, messages, tools, executor, model, max_rounds)
+            text = await _openai_tools(system, messages, tools, executor, model, max_rounds,
+                                       cache_key=cache_key)
         else:
             text = await _anthropic_tools(system, messages, tools, executor, model,
                                           cache, max_rounds)
@@ -1333,9 +1350,20 @@ Rispondi SOLO con JSON valido, senza testo attorno né code fence:
 "azioni" vuota se stai solo rispondendo."""
 
 
+_UPDATE_NOTE = """
+
+DATI: sotto c'è l'ISTANTANEA del periodo scelto, presa all'inizio della
+conversazione. In testa all'ultimo messaggio dell'atleta trovi l'AGGIORNAMENTO:
+programma e forma di adesso, più i dati arrivati dopo l'istantanea ("novita",
+il primo giorno ripetuto completo). Dove si sovrappongono vale l'aggiornamento;
+per l'andamento del periodo considera istantanea + novità insieme."""
+
+
 async def coach_chat(overview: dict, workouts: list[dict] | None, history: list[dict],
                      nutrition: dict | None = None, form: dict | None = None,
-                     program: dict | None = None, swim: dict | None = None) -> dict:
+                     program: dict | None = None, swim: dict | None = None,
+                     snapshot: str | None = None, novita: dict | None = None,
+                     cache_key: str | None = None) -> dict:
     """The single grounded assistant (salute + allenamento + nutrizione), used by
     the dashboard, the health page and the program page. Returns {"risposta",
     "piano_richiesto", "azioni"}.
@@ -1346,14 +1374,24 @@ async def coach_chat(overview: dict, workouts: list[dict] | None, history: list[
     ignores the tools, _call_with_tools falls back to a JSON contract parsed
     below, so behaviour never regresses."""
     import re
-    compact = _health_payload(overview, workouts, nutrition, with_notes=False)
-    full = _health_payload(overview, workouts, nutrition)
-    if form:
-        compact["forma_attuale"] = full["forma_attuale"] = form
+    # istantanea (si rimanda identica a ogni messaggio della conversazione) e
+    # aggiornamento (programma, forma, novità) in testa all'ultimo messaggio
+    if snapshot is None:
+        compact = _health_payload(overview, workouts, nutrition, with_notes=False)
+        if swim and swim.get("gare"):
+            compact["nuoto_tempi_cronometrati"] = swim
+        snapshot = _dumps(compact)
+    upd: dict = {}
     if program:
-        compact["programma"] = full["programma"] = program
-    if swim and swim.get("gare"):
-        compact["nuoto_tempi_cronometrati"] = full["nuoto_tempi_cronometrati"] = swim
+        upd["programma"] = program
+    if form:
+        upd["forma_attuale"] = form
+    if novita:
+        upd["novita"] = novita
+    if upd and history and history[-1].get("role") == "user":
+        history = history[:-1] + [{"role": "user", "content":
+                                   "AGGIORNAMENTO (JSON):\n" + _dumps(upd)
+                                   + "\n\nMESSAGGIO DELL'ATLETA:\n" + history[-1]["content"]}]
 
     _detail, _detail_exec = _detail_tools(workouts)
     captured: dict = {"azioni": []}
@@ -1386,7 +1424,7 @@ async def coach_chat(overview: dict, workouts: list[dict] | None, history: list[
                            "description": "azioni nel formato descritto nel prompt"}},
                 "required": ["azioni"]}}]
         base = COACH_TOOL_PROMPT + _PROGRAM_TOOL_NOTE
-        fallback = _PROGRAM_FALLBACK + "\n\nDATI (JSON):\n" + _dumps(full)
+        fallback = _PROGRAM_FALLBACK + _UPDATE_NOTE + "\n\nDATI (JSON):\n" + snapshot
     else:
         tools = _detail + [{
             "name": "proponi_piano",
@@ -1398,14 +1436,15 @@ async def coach_chat(overview: dict, workouts: list[dict] | None, history: list[
                 "giorni": {"type": "integer", "description": "7=settimana, ~28=mese"}},
                 "required": ["obiettivo", "giorni"]}}]
         base = COACH_TOOL_PROMPT + _PLAN_TOOL_NOTE
-        fallback = COACH_CHAT_SYSTEM_PROMPT + "\n\nDATI DEL PERIODO (JSON):\n" + _dumps(full)
-    base += _DETAIL_TOOL_NOTE + "\n\nDATI DEL PERIODO (JSON):\n"
-    raw = await _call_with_tools(base + _dumps(compact), history, tools, _exec,
-                                 cache=True, fallback_system=fallback)
+        fallback = (COACH_CHAT_SYSTEM_PROMPT + _UPDATE_NOTE
+                    + "\n\nDATI DEL PERIODO (JSON):\n" + snapshot)
+    base += _DETAIL_TOOL_NOTE + _UPDATE_NOTE + "\n\nDATI DEL PERIODO (JSON):\n"
+    raw = await _call_with_tools(base + snapshot, history, tools, _exec,
+                                 cache=True, fallback_system=fallback, cache_key=cache_key)
 
     if captured.get("piano") or captured["azioni"]:      # tool path
         return {"risposta": raw.strip(), "piano_richiesto": captured.get("piano"),
-                "azioni": captured["azioni"]}
+                "azioni": captured["azioni"], "snapshot": snapshot}
     # fallback path (JSON contract) — parse if the reply is a JSON object
     m = re.search(r"\{.*\}", raw, re.S)
     if m:
@@ -1414,10 +1453,11 @@ async def coach_chat(overview: dict, workouts: list[dict] | None, history: list[
             az = d.get("azioni") if isinstance(d.get("azioni"), list) else []
             return {"risposta": str(d.get("risposta") or raw).strip(),
                     "piano_richiesto": d.get("piano_richiesto") or None,
-                    "azioni": [a for a in az if isinstance(a, dict) and a.get("tipo")]}
+                    "azioni": [a for a in az if isinstance(a, dict) and a.get("tipo")],
+                    "snapshot": snapshot}
         except json.JSONDecodeError:
             pass
-    return {"risposta": raw.strip(), "piano_richiesto": None, "azioni": []}
+    return {"risposta": raw.strip(), "piano_richiesto": None, "azioni": [], "snapshot": snapshot}
 
 
 async def list_openai_models() -> list[str]:

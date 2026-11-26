@@ -10,7 +10,8 @@
     <button class="btn btn-secondary" type="submit">Elimina</button>
   </form>
 </div>
-<p class="muted">{{ conv.created_at.strftime("%d/%m/%Y %H:%M") }}</p>
+<p class="muted">{{ conv.created_at.strftime("%d/%m/%Y %H:%M") }}{% if window_label %}
+  · dati del periodo {{ window_label }}: continuando, il coach riceve solo le novità{% endif %}</p>
 
 <section class="card chat-thread" id="chatThread">
   {% for m in messages %}

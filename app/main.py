@@ -982,6 +982,41 @@ async def health_insight(request: Request, regenerate: str = Form(default=""),
     return RedirectResponse(redirect, status_code=303)
 
 
+def _jl(raw, default):
+    try:
+        v = json.loads(raw) if raw else default
+    except (TypeError, ValueError):
+        return default
+    return v if isinstance(v, type(default)) else default
+
+
+async def _coach_novita(d0: date) -> dict | None:
+    """Dati arrivati dal giorno `d0` (l'istantanea della conversazione) a oggi,
+    nello stesso formato dell'istantanea; `d0` ripetuto completo (era a metà).
+    Google solo se è passato almeno un giorno (il sonno arriva al mattino)."""
+    today = date.today()
+    start, end = datetime.combine(d0, time.min), datetime.combine(today, time.max)
+    ov = {"metrics": {}, "body": {}, "sleep": [], "score": None}
+    if d0 < today:
+        try:
+            ov = await google_health.fetch_health_overview(d0, today)
+        except google_health.GoogleHealthError:
+            pass
+    with Session(engine) as session:
+        ws = [w.model_dump(exclude={"raw_summary", "fit_path", "updated_at"})
+              for w in query_range(session, start, end, None)]
+        ov["pesate"] = _weighins_in_window(session, {"start": start, "end": end}, ov)
+    nut = await nutrition.fetch_nutrition(d0, today)
+    if nut:
+        nut.pop("profilo", None)
+    _energy_balance(ov, nut)
+    p = anthropic_client._health_payload(ov, ws, nut, with_notes=False)
+    p.pop("atleta", None)
+    p = {k: v for k, v in p.items()
+         if v not in (None, {}, []) and not (isinstance(v, dict) and v.get("righe") == [])}
+    return {"dal": d0.isoformat(), "a": today.isoformat(), **p} if p else None
+
+
 def _weighins_in_window(session, window: dict, data: dict) -> list[dict]:
     """Pesate nella finestra scelta, per il coach: bilancia (una per giorno, con
     grasso e muscolo) più quelle di Google nei giorni senza bilancia. Senza, il
@@ -1028,6 +1063,8 @@ async def _coach_turn(request: Request, title_prefix: str = "") -> JSONResponse:
             session.commit()
             session.refresh(conv)
         conv_id = conv.id
+        stored = _jl(conv.window_json, {})
+        snapshot = conv.snapshot or None
         prior = list(session.exec(select(ChatMessage)
                                   .where(ChatMessage.conversation_id == conv_id)
                                   .order_by(ChatMessage.created_at)))
@@ -1035,27 +1072,52 @@ async def _coach_turn(request: Request, title_prefix: str = "") -> JSONResponse:
     history = ([{"role": m.role, "content": m.content} for m in prior]
                + [{"role": "user", "content": msg}])[-12:]
 
-    window = resolve_window(body.get("win", "30"), body.get("end", ""),
-                            body.get("from", ""), body.get("to", ""))
-    try:  # health data is best-effort: the assistant still works without it
-        data = await google_health.fetch_health_overview(window["start"].date(),
-                                                         window["end"].date())
-    except google_health.GoogleHealthError:
-        data = {"metrics": {}, "body": {}, "sleep": [], "score": None}
-    _attach_vo2max(data)
+    # finestra: quella mandata dalla pagina, se no quella della conversazione
+    # (riaperta da Conversazioni), se no 30 giorni. Una finestra diversa da quella
+    # dell'istantanea = dati nuovi da capo.
+    sent = ({k: str(body.get(k) or "") for k in ("win", "end", "from", "to")}
+            if body.get("win") else None)
+    if sent and stored and any(sent[k] != stored.get(k, "") for k in ("win", "end", "from", "to")):
+        snapshot = None
+    wsel = sent or {k: stored.get(k, "") for k in ("win", "end", "from", "to")} if (sent or stored) \
+        else {"win": "30", "end": "", "from": "", "to": ""}
+    today = date.today()
+    snap_day = _parse_date(stored.get("day")) if snapshot else None
+    if not snap_day:
+        snapshot = None
+    to_s = wsel["to"]
+    if snapshot and wsel["win"] == "custom" and wsel["to"] >= snap_day.isoformat():
+        to_s = today.isoformat()      # finestra «fino a oggi»: continua a seguire i giorni
+    window = resolve_window(wsel["win"] or "30", wsel["end"], wsel["from"], to_s)
+
     with Session(engine) as session:
         workouts = [w.model_dump(exclude={"raw_summary", "fit_path", "updated_at"})
                     for w in query_range(session, window["start"], window["end"], None)]
-        data["pesate"] = _weighins_in_window(session, window, data)
-    data["periodo"] = window["label"]
-    nutri = await nutrition.fetch_nutrition(window["start"].date(), window["end"].date())
-    _energy_balance(data, nutri)
+    data, nutri, novita = None, None, None
+    if snapshot:
+        # conversazione ripresa: l'istantanea resta identica (la si paga in cache),
+        # si aggiungono solo i dati arrivati dal giorno dell'istantanea in poi
+        novita = await _coach_novita(snap_day) if window["end"].date() >= snap_day else None
+    else:
+        try:  # health data is best-effort: the assistant still works without it
+            data = await google_health.fetch_health_overview(window["start"].date(),
+                                                             window["end"].date())
+        except google_health.GoogleHealthError:
+            data = {"metrics": {}, "body": {}, "sleep": [], "score": None}
+        _attach_vo2max(data)
+        with Session(engine) as session:
+            data["pesate"] = _weighins_in_window(session, window, data)
+        data["periodo"] = window["label"]
+        nutri = await nutrition.fetch_nutrition(window["start"].date(), window["end"].date())
+        _energy_balance(data, nutri)
+        snap_day = today
     _, form_summary = _fitness_series()
     program = program_runner.chat_context(_program_ctx()) if has_program else None
     try:
-        out = await anthropic_client.coach_chat(data, workouts, history, nutri,
-                                                form_summary, program=program,
-                                                swim=swimmod.ai_payload(swimmod.events(_swim_rows())))
+        out = await anthropic_client.coach_chat(
+            data or {}, workouts, history, nutri, form_summary, program=program,
+            swim=swimmod.ai_payload(swimmod.events(_swim_rows())) if not snapshot else None,
+            snapshot=snapshot, novita=novita, cache_key=f"openfit-coach-{conv_id}")
     except anthropic_client.AnthropicError as e:
         return JSONResponse({"error": str(e)}, status_code=502)
 
@@ -1080,10 +1142,12 @@ async def _coach_turn(request: Request, title_prefix: str = "") -> JSONResponse:
         session.add(ChatMessage(conversation_id=conv_id, role="assistant", content=stored))
         c = session.get(Conversation, conv_id)
         c.updated_at = datetime.utcnow()
+        c.window_json = json.dumps({**wsel, "day": snap_day.isoformat()})
+        c.snapshot = out.get("snapshot") or c.snapshot
         session.add(c)
         session.commit()
     return JSONResponse({"reply": reply, "plan_request": plan_req, "actions": actions,
-                         "conversation_id": conv_id})
+                         "conversation_id": conv_id, "window": window["label"]})
 
 
 @app.post("/health/chat", dependencies=[Depends(require_auth)])
@@ -1102,6 +1166,16 @@ def conversations_list(request: Request):
                                       {"convs": convs, "counts": counts})
 
 
+@app.get("/conversations/latest", dependencies=[Depends(require_auth)])
+def conversation_latest():
+    """L'ultima conversazione col coach, per riprenderla (dal dashboard)."""
+    with Session(engine) as session:
+        conv = session.exec(select(Conversation).where(Conversation.window_json != "")
+                            .order_by(Conversation.updated_at.desc())).first()
+    return RedirectResponse(f"/conversations/{conv.id}" if conv else "/conversations",
+                            status_code=303)
+
+
 @app.get("/conversations/{cid}", response_class=HTMLResponse,
          dependencies=[Depends(require_auth)])
 def conversation_view(request: Request, cid: int):
@@ -1116,7 +1190,20 @@ def conversation_view(request: Request, cid: int):
                  "html": md.markdown(m.content, extensions=["tables"]) if m.role == "assistant"
                  else None, "content": m.content} for m in msgs]
     return templates.TemplateResponse(request, "conversation.html",
-                                      {"conv": conv, "messages": rendered})
+                                      {"conv": conv, "messages": rendered,
+                                       "window_label": _conv_window_label(conv)})
+
+
+def _conv_window_label(conv: Conversation) -> str | None:
+    """Periodo dei dati di una conversazione del coach (None = mai usata col coach)."""
+    w = _jl(conv.window_json, {})
+    if not w:
+        return None
+    to = w.get("to", "")
+    if w.get("win") == "custom" and to >= w.get("day", "9"):
+        to = date.today().isoformat()          # «fino a oggi» segue i giorni
+    return resolve_window(w.get("win") or "30", w.get("end", ""), w.get("from", ""), to)["label"]
+
 
 
 @app.post("/conversations/{cid}/delete", dependencies=[Depends(require_auth)])
