@@ -1195,6 +1195,11 @@ def _health_payload(overview: dict, workouts: list[dict] | None,
                                       ["data", "sport", "durata_min", "nome",
                                        "distanza_km", "fc_media", "potenza_media",
                                        "tss", "nuoto", "cosa_ha_fatto"])}
+    if overview.get("periodo"):
+        out = {"periodo_scelto_dall_atleta": overview["periodo"], **out}
+    if overview.get("pesate"):
+        out["pesate_nella_finestra"] = _table(
+            overview["pesate"], ["data", "peso_kg", "grasso_pct", "muscolo_kg", "fonte"])
     if (who := _profile.ai_context()):
         out["atleta"] = who
     if overview.get("vo2max_stimata"):

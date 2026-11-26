@@ -1143,7 +1143,9 @@ async def fetch_health_overview(start_date=None, end_date=None) -> dict:
                                 "latest": series[-1]["value"], "series": series}
 
     try:
-        nights, naps = await _sleep_episodes(span)
+        # ~2 episodi per notte (notte + pisolini/risvegli), 25 per pagina: pagine in
+        # proporzione alla finestra, se no una finestra lunga vede solo le ultime ~50 notti
+        nights, naps = await _sleep_episodes(span, max_pages=min(16, 4 + span // 12))
         out["sleep"] = [n for n in nights if in_window(n["date"])]
         out["naps"] = [n for n in naps if in_window(n["date"])]
     except GoogleScopeMissingError:
@@ -1157,7 +1159,7 @@ async def fetch_health_overview(start_date=None, end_date=None) -> dict:
                             "Calorie bruciate", "kcal", 14, float),
     }.items():
         try:
-            series = await _daily_rollup(dtype, wrapper, vkey, min(span, 60),
+            series = await _daily_rollup(dtype, wrapper, vkey, span,   # tutta la finestra
                                          max_span=mx, cast=cast)
         except GoogleScopeMissingError:
             out["missing"].append(label)

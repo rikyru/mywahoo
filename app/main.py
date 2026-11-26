@@ -982,6 +982,28 @@ async def health_insight(request: Request, regenerate: str = Form(default=""),
     return RedirectResponse(redirect, status_code=303)
 
 
+def _weighins_in_window(session, window: dict, data: dict) -> list[dict]:
+    """Pesate nella finestra scelta, per il coach: bilancia (una per giorno, con
+    grasso e muscolo) più quelle di Google nei giorni senza bilancia. Senza, il
+    coach vedeva solo l'ultimo peso e un confronto delle ultime settimane."""
+    rows = session.exec(select(BodyMeasure).where(
+        BodyMeasure.measured_at >= window["start"], BodyMeasure.measured_at <= window["end"])
+        .order_by(BodyMeasure.measured_at)).all()
+    out = {}
+    for d in bodycomp.daily_weighins(rows):
+        if d.get("weight_kg") is None:
+            continue
+        out[d["date"].isoformat()] = {
+            "data": d["date"].isoformat(), "peso_kg": round(d["weight_kg"], 1),
+            "grasso_pct": round(d["body_fat"], 1) if d.get("body_fat") is not None else None,
+            "muscolo_kg": round(d["muscle_kg"], 1) if d.get("muscle_kg") is not None else None,
+            "fonte": "bilancia"}
+    for p in ((data.get("body") or {}).get("weight") or {}).get("series") or []:
+        out.setdefault(p["date"], {"data": p["date"], "peso_kg": p["value"],
+                                   "grasso_pct": None, "muscolo_kg": None, "fonte": "google"})
+    return [out[k] for k in sorted(out)]
+
+
 async def _coach_turn(request: Request, title_prefix: str = "") -> JSONResponse:
     """One turn of THE coach (dashboard, Salute, Programma, conversazioni salvate):
     grounded in the window's health data, activities and nutrition, persisted
@@ -1024,6 +1046,8 @@ async def _coach_turn(request: Request, title_prefix: str = "") -> JSONResponse:
     with Session(engine) as session:
         workouts = [w.model_dump(exclude={"raw_summary", "fit_path", "updated_at"})
                     for w in query_range(session, window["start"], window["end"], None)]
+        data["pesate"] = _weighins_in_window(session, window, data)
+    data["periodo"] = window["label"]
     nutri = await nutrition.fetch_nutrition(window["start"].date(), window["end"].date())
     _energy_balance(data, nutri)
     _, form_summary = _fitness_series()
