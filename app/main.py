@@ -2619,6 +2619,11 @@ def _program_action_label(a: dict, names: dict | None = None) -> str:
         if t == "salta":
             return f"salta {sess}"
         if t == "sposta":
+            if a.get("data"):
+                try:
+                    return f"sposta {sess} a {program_runner._day_label(date.fromisoformat(str(a['data'])[:10]))}"
+                except ValueError:
+                    pass
             return f"sposta {sess} (giorno scelto in base alle priorità)"
         if t == "modifica_seduta":
             return (f"adatta {sess} → «{a.get('title') or '…'}»"

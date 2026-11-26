@@ -871,15 +871,22 @@ Azioni possibili (usa solo queste):
  {"tipo": "attrezzatura", "aggiungi": ["..."], "rimuovi": ["..."]}
  {"tipo": "fine", "date": "YYYY-MM-DD"}
  {"tipo": "nota", "testo": "..."}   (aggiunge alle note del programma)
- {"tipo": "sposta", "session_id": intero, "motivo": "come per salta"}   (la seduta non si
-   perde: va nel giorno indicato da "se_non_ci_sei" della seduta, e quelle meno importanti
-   di quel giorno lasciano il posto. Il giorno lo sceglie il motore, non tu)
+ {"tipo": "sposta", "session_id": intero, "motivo": "come per salta", "data": "YYYY-MM-DD"}
+   (la seduta non si perde. Se l'atleta dice il giorno ("spostala a oggi", "falla
+   sabato") metti "data": vale anche all'indietro, fino a 7 giorni. Senza "data" il
+   giorno lo sceglie il motore: quello di "se_non_ci_sei" della seduta, solo in avanti.
+   In entrambi i casi le sedute meno importanti di quel giorno lasciano il posto)
 SPOSTA o SALTA: se l'atleta dice che un giorno non c'è / non può e quella seduta ha
 "se_non_ci_sei" con "sposta_a", proponi "sposta" e scrivi in chiaro lo scambio (es.
 "gambe da giovedì a venerdì, al posto dello scarico"), ricordando un eventuale
 effetto sul giorno dopo (es. gambe stanche per la bici). Se "se_non_ci_sei" dice che
 non c'è un giorno adatto, o l'atleta dice che la salta e basta (malato, stanco,
 riposo), usa "salta".
+ASSENZE COERENTI: se l'atleta dice che c'è in un giorno segnato tra le assenze
+("oggi ci sono") o che non c'è in un giorno senza assenza ("domani no"), aggiorna
+anche le assenze (rimuovi_assenza con l'index / assenza), oltre a spostare o saltare:
+es. "oggi ci sono, domani no, sposta l'allenamento di domani a oggi" =
+rimuovi_assenza di oggi + assenza di domani + sposta con "data" = oggi.
 Risolvi i giorni relativi rispetto a OGGI. Non toccare sedute già fatte. Se l'atleta
 salta una seduta di uno slot "pick: one" (es. bici sab o dom) il motore la sposta
 da solo all'altro giorno, a meno di "intera_settimana": true."""

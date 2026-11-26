@@ -1075,13 +1075,45 @@ def move_candidate(s, prog: Program, ps: PlanSession, today: date | None = None)
     return None
 
 
-def move_session(sid: int, motive: str = "", note: str = "") -> str | None:
-    """Sposta la seduta sul giorno di move_candidate; quelle meno importanti di quel
-    giorno risultano saltate. Ritorna una frase su cosa è successo (None = non si può)."""
+MOVE_TO_MAX_DAYS = 7       # giorno scelto dall'atleta: al massimo una settimana avanti o indietro
+
+
+def move_target(s, prog: Program, ps: PlanSession, to: date, today: date | None = None) -> dict | None:
+    """Giorno scelto dall'atleta («spostala a oggi»): vale anche all'indietro e su un
+    giorno di assenza (se lo dice, c'è). Le sedute pianificate meno importanti di quel
+    giorno lasciano il posto, le altre restano; mai su un giorno con un allenamento già
+    fatto (o nel passato). -> come move_candidate."""
+    today = today or date.today()
+    if (not ps or not ps.date or ps.done or ps.skipped or ps.kind not in ("planned", "fixed")
+            or not prog or not prog.plan_id):
+        return None
+    d0 = ps.date.date()
+    if to == d0 or to < today or abs((to - d0).days) > MOVE_TO_MAX_DAYS:
+        return None
+    if prog.end_date and to > prog.end_date.date():
+        return None
+    slots = {x.get("id"): x for x in jl(prog.template_json, [])}
+    there = [x for x in s.exec(select(PlanSession).where(
+        PlanSession.plan_id == prog.plan_id,
+        PlanSession.date >= datetime.combine(to, time.min),
+        PlanSession.date <= datetime.combine(to, time.max))).all() if x.id != ps.id and not x.skipped]
+    if any(x.done for x in there):
+        return None
+    mine = _priority(ps, slots)
+    return {"date": to, "label": _day_label(to),
+            "replace": [x for x in there if x.kind == "planned" and _priority(x, slots) < mine]}
+
+
+def move_session(sid: int, motive: str = "", note: str = "", to: date | None = None) -> str | None:
+    """Sposta la seduta sul giorno scelto (`to`) o, senza, su quello di move_candidate;
+    quelle meno importanti di quel giorno risultano saltate. Ritorna una frase su cosa
+    è successo (None = non si può)."""
     with Session(engine) as s:
         ps = _own_session(s, sid)
         prog = active_program(s)
-        c = move_candidate(s, prog, ps) if ps and prog else None
+        c = None
+        if ps and prog:
+            c = move_target(s, prog, ps, to) if to else move_candidate(s, prog, ps)
         if not c:
             return None
         old = ps.day_label
@@ -1170,7 +1202,11 @@ def apply_actions(azioni: list) -> list[str]:
             elif t == "sposta":
                 ps = s.get(PlanSession, a.get("session_id")) if isinstance(a.get("session_id"), int) else None
                 if ps and ps.plan_id == prog.plan_id:
-                    moved.append((ps.id, str(a.get("motivo") or "")))
+                    try:
+                        to = date.fromisoformat(str(a.get("data") or "")[:10]) if a.get("data") else None
+                    except ValueError:
+                        to = None
+                    moved.append((ps.id, str(a.get("motivo") or ""), to))
             elif t == "modifica_seduta":
                 ps = s.get(PlanSession, a.get("session_id")) if isinstance(a.get("session_id"), int) else None
                 if ps and ps.plan_id == prog.plan_id and not ps.done and not ps.skipped:
@@ -1230,9 +1266,10 @@ def apply_actions(azioni: list) -> list[str]:
         prog.equipment_json = json.dumps(equip)
         s.add(prog)
         s.commit()
-    for sid, motive in moved:                  # dopo: vede le assenze appena salvate
-        r = move_session(sid, motive)
-        done.append(r or f"seduta {sid}: nessun giorno adatto per spostarla")
+    for sid, motive, to in moved:              # dopo: vede le assenze appena salvate
+        r = move_session(sid, motive, to=to)
+        done.append(r or f"seduta {sid}: " + (f"non si può spostare al {to:%d/%m}" if to
+                                               else "nessun giorno adatto per spostarla"))
     return done
 
 
