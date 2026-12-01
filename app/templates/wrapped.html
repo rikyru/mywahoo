@@ -205,6 +205,14 @@
         ${pbs ? `<p style="margin-top:6px"><strong>Record al corso</strong> (e quanto hai limato nell'anno):</p><ul class="list">${pbs}</ul>` : ""}`]);
     }
     // 8. a piedi e corpo libero
+    if (S.hike) {
+      const h = S.hike;
+      out.push(["g4", `
+        <div class="kicker">In montagna</div>
+        <div class="big" data-count="${h.ascent_m}">0<small>m D+</small></div>
+        <p>in <strong>${plural(h.n, "escursione", "escursioni")}</strong>: ${nf(h.km, 1)} km e ${nf(h.hours, 1)} ore a piedi.</p>
+        <p>La più dura: <strong>${nf(h.top.km, 1)} km e ${nf(h.top.ascent_m)} m di dislivello</strong>, ${esc(h.top.day)}, in ${nf(h.top.hours, 1)} ore.</p>`]);
+    }
     if (S.walk || S.strength) {
       const w = S.walk, st = S.strength;
       out.push(["g9", `

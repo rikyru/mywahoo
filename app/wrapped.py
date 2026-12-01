@@ -54,7 +54,24 @@ def family(w) -> str:
         return "bike_indoor" if (google_health.is_indoor_bike(label) or "virtual" in s) else "bike"
     if fam == "swim":
         return "swim_ow" if ("open" in s or "acque libere" in s) else "swim"
+    if fam == "walk" and is_hike(w):
+        return "hike"
     return fam or "other"
+
+
+# una camminata con questo dislivello (e pendenza media) è un'escursione anche se
+# l'orologio l'ha registrata come «Walking»
+HIKE_MIN_ASCENT_M = 100
+HIKE_MIN_M_PER_KM = 15
+
+
+def is_hike(w) -> bool:
+    s = f"{w.sport or ''} {w.sub_sport or ''} {w.name or ''}".lower()
+    if any(k in s for k in ("hik", "escurs", "trek", "mountaineer")):
+        return True
+    km = (w.distance_m or 0) / 1000
+    asc = w.ascent_m or 0
+    return asc >= HIKE_MIN_ASCENT_M and km > 0 and asc / km >= HIKE_MIN_M_PER_KM
 
 
 def _hours(w) -> float:
@@ -144,6 +161,7 @@ def compute(year: int, workouts: list, climbs: list, weighins: list[dict],
     # ---- sport per ore
     fam_names = {"bike": "Bici", "bike_indoor": "Rulli", "swim": "Piscina",
                  "swim_ow": "Acque libere", "run": "Corsa", "walk": "Camminate",
+                 "hike": "Escursioni",
                  "strength": "Corpo libero", "other": "Altro"}
     by_fam: dict = {}
     for w in ws:
@@ -254,6 +272,15 @@ def compute(year: int, workouts: list, climbs: list, weighins: list[dict],
         out["walk"] = {"n": len(walks), "km": round(sum(w.distance_m or 0 for w in walks) / 1000),
                        "ascent_m": round(sum(w.ascent_m or 0 for w in walks)),
                        "hours": round(sum(_hours(w) for w in walks), 1)}
+    hikes = [w for w in ws if family(w) == "hike"]
+    if hikes:
+        top = max(hikes, key=lambda w: w.ascent_m or 0)
+        out["hike"] = {"n": len(hikes), "km": round(sum(w.distance_m or 0 for w in hikes) / 1000, 1),
+                       "ascent_m": round(sum(w.ascent_m or 0 for w in hikes)),
+                       "hours": round(sum(_hours(w) for w in hikes), 1),
+                       "top": {**_wref(top), "km": round((top.distance_m or 0) / 1000, 1),
+                               "ascent_m": round(top.ascent_m or 0),
+                               "hours": round(_hours(top), 1)}}
     strength = [w for w in ws if family(w) == "strength"]
     if strength:
         out["strength"] = {"n": len(strength), "hours": round(sum(_hours(w) for w in strength), 1)}

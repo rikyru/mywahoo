@@ -90,3 +90,14 @@ def test_wahoo_open_water_type_without_fit_is_a_plain_swim():
     pool = _w((3, 18), wahoo.WORKOUT_TYPES[26], 1.7, h=1.6)          # corso, niente FIT
     ow = _w((8, 14), "Swimming", 0.74, h=0.2, sub_sport="Open Water")  # col FIT: GPS vero
     assert wrapped.family(pool) == "swim" and wrapped.family(ow) == "swim_ow"
+
+
+def test_hikes_are_split_from_walks():
+    hike = _w((7, 12), "Hiking", 12.3, h=4.4, asc=680)
+    mountain_walk = _w((8, 9), "Walking", 6.9, h=1.7, asc=128)     # registrata come camminata
+    flat = _w((10, 25), "Camminata", 5.6, h=1.2, asc=18)
+    long_flat = _w((7, 26), "Walking", 30, h=6, asc=150)          # 5 m/km: resta camminata
+    s = _stats([hike, mountain_walk, flat, long_flat])
+    assert s["hike"]["n"] == 2 and s["hike"]["ascent_m"] == 808
+    assert s["hike"]["top"]["ascent_m"] == 680
+    assert s["walk"]["n"] == 2
