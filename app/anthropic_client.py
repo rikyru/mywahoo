@@ -1002,7 +1002,8 @@ WRAPPED_PROMPT = """\
 Scrivi i testi del riepilogo dell'anno sportivo dell'atleta, nello stile di
 "Spotify Wrapped": caldo, ironico il giusto, in italiano, dando del tu. I numeri
 li hai nel JSON: usa SOLO quelli (non inventare dati, non arrotondare in modo
-diverso). Se "partial" è true l'anno non è finito: parla di "finora".
+diverso) e scrivili all'italiana: virgola per i decimali, punto per le migliaia
+(218,6 ore, 1.072 km, 7.963 m). Se "partial" è true l'anno non è finito: parla di "finora".
 "bike.excluded" sono uscite escluse dai record perché i dati non erano credibili:
 non citarle. Rispondi SOLO con JSON valido, senza testo attorno né code fence:
 {"titolo": "titolo dell'anno, max 6 parole, tipo un soprannome o una definizione; senza verbi alla seconda persona (finisce anche sull'immagine che l'atleta condivide)",
