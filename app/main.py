@@ -25,7 +25,7 @@ from . import (ai_usage, anthropic_client, bodycomp, cycling as cyclingmod,
                exercises as exercisesmod, fit as fitmod, form as formmod,
                google_health, gpx as gpxmod, nutrition, profile as profilemod,
                program as programmod, program_runner, progress as progressmod,
-               swim as swimmod, vo2max as vo2maxmod, wahoo)
+               swim as swimmod, vo2max as vo2maxmod, wahoo, wrapped as wrappedmod)
 from .config import settings, setup_logging
 from .db import (AiAnalysis, BodyGirth, BodyMeasure, ChatMessage, ClimbEffort,
                  Conversation, CustomEffort, CustomSegment, IgnoredImport,
@@ -3423,6 +3423,104 @@ async def webhook_body(request: Request, background: BackgroundTasks):
     return JSONResponse({"status": "ok"})
 
 
+# ---------------------------------------------------------------- il tuo anno (Wrapped)
+
+_WRAPPED_TTL = timedelta(hours=6)
+
+
+def _wrapped_year_default(today: date | None = None) -> int:
+    """Da dicembre l'anno in corso; a gennaio quello appena finito."""
+    today = today or date.today()
+    return today.year - 1 if today.month == 1 else today.year
+
+
+async def _wrapped_stats(year: int, refresh: bool = False) -> dict:
+    """Numeri dell'anno (cache: 6 h per l'anno in corso, per sempre per quelli chiusi:
+    passi e sonno da Google costano parecchie chiamate)."""
+    key, today = f"wrapped:{year}", date.today()
+    with Session(engine) as session:
+        hit = session.get(PeriodSummary, key)
+    if hit and not refresh and (year < today.year
+                                or datetime.utcnow() - hit.created_at < _WRAPPED_TTL):
+        return json.loads(hit.content)
+    _ensure_climbs_indexed()
+    with Session(engine) as session:
+        ws = list(session.exec(select(Workout)))
+        climbs = list(session.exec(select(ClimbEffort).where(ClimbEffort.kind == "climb")))
+        rows = list(session.exec(select(BodyMeasure).order_by(BodyMeasure.measured_at)))
+        plan = list(session.exec(select(PlanSession).where(PlanSession.kind == "planned")))
+    stats = wrappedmod.compute(year, ws, climbs, bodycomp.daily_weighins(rows),
+                               swimmod.events(_swim_rows()), _ftp_series(), plan, today)
+    # Google restituisce ~200 giorni: passi, sonno e peso solo per quella parte dell'anno
+    g_start = max(date(year, 1, 1), today - timedelta(days=198))
+    g_end = min(date(year, 12, 31), today)
+    if g_start <= g_end and stats["totals"]["n"]:
+        try:
+            ov = await google_health.fetch_health_overview(g_start, g_end)
+        except google_health.GoogleHealthError as e:
+            logger.info("Wrapped: Google non disponibile (%s)", e)
+            ov = None
+        stats = wrappedmod.add_google(stats, ov)
+    with Session(engine) as session:
+        row = session.get(PeriodSummary, key) or PeriodSummary(key=key, content="")
+        row.content, row.model, row.created_at = json.dumps(stats), "stats", datetime.utcnow()
+        session.add(row)
+        session.commit()
+    return stats
+
+
+def _wrapped_ai(year: int) -> dict | None:
+    with Session(engine) as session:
+        row = session.get(PeriodSummary, f"wrapped-ai:{year}")
+    return _jl(row.content, {}) or None if row else None
+
+
+@app.get("/wrapped", dependencies=[Depends(require_auth)])
+def wrapped_default():
+    return RedirectResponse(f"/wrapped/{_wrapped_year_default()}", status_code=303)
+
+
+@app.get("/wrapped/{year}", response_class=HTMLResponse, dependencies=[Depends(require_auth)])
+def wrapped_page(request: Request, year: int):
+    """«Il tuo anno»: schede a tutto schermo da sfogliare + immagine da condividere.
+    I numeri li carica la pagina (/api/wrapped/<anno>): Google impiega qualche secondo."""
+    if not 2000 <= year <= date.today().year:
+        raise HTTPException(404)
+    return templates.TemplateResponse(request, "wrapped.html", {
+        "year": year, "user": wahoo.get_user_name()})
+
+
+@app.get("/api/wrapped/{year}", dependencies=[Depends(require_auth)])
+async def wrapped_api(year: int, refresh: int = 0):
+    if not 2000 <= year <= date.today().year:
+        raise HTTPException(404)
+    stats = await _wrapped_stats(year, refresh=bool(refresh))
+    return JSONResponse({"stats": stats, "ai": _wrapped_ai(year)})
+
+
+@app.post("/api/wrapped/{year}/ai", dependencies=[Depends(require_auth)])
+async def wrapped_ai(year: int, refresh: int = 0):
+    """Titolo e highlights scritti dall'AI: una volta sola (salvati), rifatti su richiesta."""
+    if (have := _wrapped_ai(year)) and not refresh:
+        return JSONResponse(have)
+    stats = await _wrapped_stats(year)
+    if not stats["totals"]["n"]:
+        return JSONResponse({"error": "Nessuna attività in quest'anno"}, status_code=404)
+    try:
+        d = await anthropic_client.wrapped_text(wrappedmod.ai_payload(stats))
+    except anthropic_client.AnthropicError as e:
+        return JSONResponse({"error": str(e)}, status_code=502)
+    if not d:
+        return JSONResponse({"error": "Risposta dell'AI non valida, riprova"}, status_code=502)
+    with Session(engine) as session:
+        row = session.get(PeriodSummary, f"wrapped-ai:{year}") or \
+            PeriodSummary(key=f"wrapped-ai:{year}", content="")
+        row.content, row.model, row.created_at = json.dumps(d), "ai", datetime.utcnow()
+        session.add(row)
+        session.commit()
+    return JSONResponse(d)
+
+
 # ---------------------------------------------------------------- pages
 
 def _spark(series: list[dict], w: float = 100, h: float = 32) -> dict | None:
@@ -3591,6 +3689,7 @@ def dashboard(request: Request, win: str = "30", end: str = "",
     return templates.TemplateResponse(request, "dashboard.html", {
         "user": wahoo.get_user_name(),
         "credit": ai_usage.credit_status(),
+        "wrapped_year": _wrapped_year_default() if date.today().month in (12, 1) else None,
         "body": program_runner.body_reminders(),
         "to_rate": to_rate,
         "form": form_summary, "upcoming": upcoming, "today_plan": today_plan,

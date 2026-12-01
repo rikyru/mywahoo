@@ -998,6 +998,30 @@ async def weekly_report_text(payload: dict) -> str:
     return await _call_claude(WEEKLY_REPORT_PROMPT, _dumps(payload))
 
 
+WRAPPED_PROMPT = """\
+Scrivi i testi del riepilogo dell'anno sportivo dell'atleta, nello stile di
+"Spotify Wrapped": caldo, ironico il giusto, in italiano, dando del tu. I numeri
+li hai nel JSON: usa SOLO quelli (non inventare dati, non arrotondare in modo
+diverso). Se "partial" è true l'anno non è finito: parla di "finora".
+"bike.excluded" sono uscite escluse dai record perché i dati non erano credibili:
+non citarle. Rispondi SOLO con JSON valido, senza testo attorno né code fence:
+{"titolo": "titolo dell'anno, max 6 parole, tipo un soprannome o una definizione; senza verbi alla seconda persona (finisce anche sull'immagine che l'atleta condivide)",
+ "sottotitolo": "una frase che spiega il titolo (max 20 parole)",
+ "highlights": ["3 frasi brevi (max 18 parole l'una), ognuna su un aspetto diverso, con un numero vero"],
+ "chiusura": "una frase di chiusura che guarda all'anno prossimo (max 20 parole)"}"""
+
+
+async def wrapped_text(payload: dict) -> dict | None:
+    """Titolo, highlights e chiusura del riepilogo dell'anno («Wrapped»)."""
+    if (who := _profile.ai_context()):
+        payload = {**payload, "atleta": who}
+    d = _json_object(await _call_claude(WRAPPED_PROMPT, _dumps(payload)))
+    if not isinstance(d, dict) or not d.get("titolo"):
+        return None
+    d["highlights"] = [str(h) for h in (d.get("highlights") or []) if h][:3]
+    return d
+
+
 async def program_prefill(notes: str, athlete: dict | None = None) -> dict | None:
     """Memoria AI dell'atleta -> configurazione strutturata del programma."""
     payload = {"memoria_atleta": notes or ""}

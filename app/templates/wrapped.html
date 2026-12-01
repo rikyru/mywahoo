@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Il tuo {{ year }} — {{ app_name }}</title>
+<link rel="icon" href="{{ asset('favicon.svg') }}" type="image/svg+xml">
+<meta name="theme-color" content="#0c0f16">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap">
+<style>
+  :root { --text: #f4f6fb; --muted: rgba(244, 246, 251, .72); }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #07090e; color: var(--text);
+    font-family: Inter, system-ui, sans-serif; overflow: hidden; -webkit-tap-highlight-color: transparent; }
+  .stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  .deck { position: relative; width: 100vw; height: 100dvh; overflow: hidden; border-radius: 0; }
+  @media (min-width: 700px) { .deck { border-radius: 22px; height: min(94dvh, 900px); width: calc(min(94dvh, 900px) * 9 / 16);
+    box-shadow: 0 30px 80px rgba(0, 0, 0, .6); } }
+  .bars { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; gap: 4px; z-index: 5; }
+  .bars i { flex: 1; height: 3px; border-radius: 2px; background: rgba(255, 255, 255, .28); overflow: hidden; }
+  .bars i b { display: block; height: 100%; width: 0; background: #fff; }
+  .bars i.done b { width: 100%; }
+  .top { position: absolute; top: 20px; left: 16px; right: 12px; display: flex; justify-content: space-between;
+    align-items: center; z-index: 6; font-size: .8rem; font-weight: 600; color: var(--muted); }
+  .top a, .top button { color: var(--text); background: rgba(0, 0, 0, .25); border: 0; border-radius: 99px;
+    width: 32px; height: 32px; font-size: 1.05rem; cursor: pointer; text-decoration: none;
+    display: inline-flex; align-items: center; justify-content: center; }
+  .slide { position: absolute; inset: 0; padding: 72px 26px 34px; display: none; flex-direction: column;
+    justify-content: center; gap: 14px; }
+  .slide.on { display: flex; animation: in .45s ease both; }
+  @keyframes in { from { opacity: 0; transform: scale(.98) translateY(10px); } to { opacity: 1; transform: none; } }
+  .kicker { font-size: .78rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+  h1 { font-size: 2.5rem; line-height: 1.02; margin: 0; font-weight: 900; letter-spacing: -.03em; }
+  h2 { font-size: 1.55rem; line-height: 1.12; margin: 0; font-weight: 800; letter-spacing: -.02em; }
+  .big { font-size: 4.6rem; line-height: .95; font-weight: 900; letter-spacing: -.045em; }
+  .big small { font-size: 1.4rem; font-weight: 800; letter-spacing: -.01em; margin-left: 4px; }
+  .mid { font-size: 2.3rem; font-weight: 900; letter-spacing: -.03em; line-height: 1; }
+  .mid small { font-size: 1rem; font-weight: 700; margin-left: 3px; }
+  p { margin: 0; font-size: 1.02rem; line-height: 1.42; color: var(--muted); }
+  p strong, li strong { color: var(--text); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 12px; margin-top: 6px; }
+  .grid .lbl { font-size: .8rem; color: var(--muted); margin-top: 3px; }
+  .list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+  .list li { display: flex; justify-content: space-between; gap: 10px; font-size: .98rem; color: var(--muted);
+    padding-bottom: 8px; border-bottom: 1px solid rgba(255, 255, 255, .14); }
+  .bar-row { display: grid; grid-template-columns: 6.5em 1fr 3.4em; align-items: center; gap: 8px; font-size: .92rem; }
+  .bar-row .track { height: 12px; border-radius: 99px; background: rgba(255, 255, 255, .14); overflow: hidden; }
+  .bar-row .fill { height: 100%; border-radius: 99px; background: #fff; width: 0; transition: width 1s ease .2s; }
+  .bar-row .v { text-align: right; font-weight: 700; }
+  .months { display: flex; align-items: flex-end; gap: 5px; height: 190px; margin-top: 6px; }
+  .months div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 5px; height: 100%; justify-content: flex-end; }
+  .months i { width: 100%; border-radius: 6px 6px 3px 3px; background: rgba(255, 255, 255, .35); height: 0; transition: height .9s ease; }
+  .months .peak i { background: #fff; }
+  .months span { font-size: .62rem; color: var(--muted); }
+  .months .future i { background: rgba(255, 255, 255, .1); }
+  .path { width: 100%; height: 150px; }
+  .note { font-size: .8rem; color: var(--muted); opacity: .85; }
+  .hl { display: flex; flex-direction: column; gap: 12px; margin-top: 6px; }
+  .hl div { background: rgba(0, 0, 0, .18); border-radius: 14px; padding: 12px 14px; font-size: 1rem; line-height: 1.38; }
+  .btns { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .btn { background: #fff; color: #111; border: 0; border-radius: 99px; padding: 12px 18px; font: 700 .95rem Inter, sans-serif;
+    cursor: pointer; text-decoration: none; }
+  .btn.ghost { background: rgba(255, 255, 255, .16); color: #fff; }
+  canvas.preview { width: 62%; align-self: center; border-radius: 12px; box-shadow: 0 12px 36px rgba(0, 0, 0, .45); }
+  .deck { cursor: pointer; user-select: none; }
+  .center { text-align: center; align-items: center; }
+  .spin { width: 34px; height: 34px; border: 3px solid rgba(255, 255, 255, .25); border-top-color: #fff;
+    border-radius: 50%; animation: sp 1s linear infinite; }
+  @keyframes sp { to { transform: rotate(360deg); } }
+  /* sfondi */
+  .g0 { background: radial-gradient(120% 80% at 20% 10%, #ff4d8d 0%, #6b2bd9 45%, #120a2e 100%); }
+  .g1 { background: linear-gradient(160deg, #0f9b8e 0%, #0a4d68 60%, #071a2a 100%); }
+  .g2 { background: linear-gradient(165deg, #ff8a00 0%, #e52e71 55%, #3a0b2e 100%); }
+  .g3 { background: linear-gradient(160deg, #1f6feb 0%, #3b2bd9 50%, #0d0a2e 100%); }
+  .g4 { background: linear-gradient(160deg, #3a7d44 0%, #1e4d2b 55%, #0b1a10 100%); }
+  .g5 { background: linear-gradient(160deg, #ff3d3d 0%, #a4161a 50%, #2b0606 100%); }
+  .g6 { background: linear-gradient(165deg, #00b4d8 0%, #0077b6 50%, #03045e 100%); }
+  .g7 { background: linear-gradient(160deg, #c77dff 0%, #7b2cbf 50%, #240046 100%); }
+  .g8 { background: linear-gradient(160deg, #f9c74f 0%, #f3722c 50%, #5a1a05 100%); }
+  .g9 { background: linear-gradient(160deg, #43aa8b 0%, #277da1 55%, #0b2233 100%); }
+  .g10 { background: radial-gradient(130% 90% at 80% 0%, #ffd166 0%, #ef476f 40%, #26084a 100%); }
+  .g11 { background: linear-gradient(170deg, #111827 0%, #0b0f19 100%); }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="deck" id="deck">
+    <div class="bars" id="bars"></div>
+    <div class="top"><span>OPENFIT · {{ year }}</span><a href="/" title="Chiudi" aria-label="Chiudi">✕</a></div>
+    <section class="slide on g11 center" id="loading">
+      <div class="spin"></div><p>Metto in fila il tuo {{ year }}…</p>
+    </section>
+  </div>
+</div>
+
+<script>
+(() => {
+  const YEAR = {{ year }};
+  const deck = document.getElementById("deck");
+  const nf = (v, d = 0) => (v == null ? "–" : Number(v).toLocaleString("it-IT",
+      { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: "always" }));
+  const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls;
+    if (html != null) e.innerHTML = html; return e; };
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const plural = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
+  let S = null, AI = null, slides = [], cur = 0;
+
+  // ---------------------------------------------------------------- schede
+  function build() {
+    const t = S.totals, out = [];
+    const finora = S.partial ? " finora" : "";
+    // 1. apertura
+    {
+      const prev = S.prev && S.prev.hours > 0 ? t.hours / S.prev.hours : null;
+      out.push(["g0", `
+        <div class="kicker">Il tuo anno sportivo</div>
+        <h1>Il tuo<br>${YEAR}</h1>
+        <div class="big" data-count="${t.n}">0</div>
+        <p><strong>attività${finora}</strong>, per <strong>${nf(t.hours)} ore</strong> in movimento.</p>
+        ${prev ? `<p>Nel ${YEAR - 1} erano ${nf(S.prev.n)} attività e ${nf(S.prev.hours)} ore:
+          quest'anno hai fatto <strong>${nf(prev, 1)} volte</strong> tanto.</p>` : ""}`]);
+    }
+    // 2. mesi
+    if (S.months) {
+      const max = Math.max(...S.months.map((m) => m.h)) || 1;
+      const nowM = S.partial ? new Date(S.generated).getMonth() : 11;
+      const bars = S.months.map((m, i) => `<div class="${m.h === max ? "peak" : ""} ${i > nowM ? "future" : ""}">
+          <i data-h="${Math.max(2, Math.round(m.h / max * 100))}"></i><span>${m.m}</span></div>`).join("");
+      out.push(["g1", `
+        <div class="kicker">Mese dopo mese</div>
+        <h2>Il tuo mese più forte è stato <span style="color:#fff">${S.peak_month.name}</span></h2>
+        <div class="months">${bars}</div>
+        <p><strong>${nf(S.peak_month.h, 1)} ore</strong> e <strong>${S.peak_month.n} attività</strong> in un mese.
+        ${S.growth && S.growth >= 1.3 ? `Nella seconda metà dell'anno ti sei allenato <strong>${nf(S.growth, 1)} volte</strong> più che nella prima.` : ""}</p>`]);
+    }
+    // 3. sport
+    if (S.sports && S.sports.length) {
+      const top = S.sports[0], max = top.hours || 1;
+      const rows = S.sports.filter((s) => s.hours >= 1).slice(0, 6).map((s) => `
+        <div class="bar-row"><span>${esc(s.label)}</span><div class="track"><div class="fill" data-w="${Math.round(s.hours / max * 100)}"></div></div>
+        <span class="v">${nf(s.hours)} h</span></div>`).join("");
+      out.push(["g2", `
+        <div class="kicker">Dove hai messo le ore</div>
+        <h2>Il tuo sport dell'anno: <span style="color:#fff">${esc(top.label)}</span></h2>
+        <p>${plural(top.n, "uscita", "uscite")}, ${nf(top.hours)} ore${top.km ? `, ${nf(top.km)} km` : ""}.</p>
+        <div style="display:flex;flex-direction:column;gap:10px;margin-top:8px">${rows}</div>`]);
+    }
+    // 4. bici
+    if (S.bike && S.bike.n) {
+      const b = S.bike;
+      const tot = S.totals.ascent_m;
+      out.push(["g3", `
+        <div class="kicker">In bici</div>
+        <div class="big" data-count="${b.km}">0<small>km</small></div>
+        <p>in <strong>${plural(b.n, "uscita", "uscite")}</strong>${b.n_indoor ? ` (più ${plural(b.n_indoor, "sessione", "sessioni")} sui rulli, ${nf(b.km_indoor)} km)` : ""}.</p>
+        <div class="grid">
+          <div><div class="mid">${nf(b.ascent_m)}<small>m</small></div><div class="lbl">di dislivello in bici: ${nf(b.everest, 2)} Everest</div></div>
+          <div><div class="mid">${nf(b.longest.km, 1)}<small>km</small></div><div class="lbl">il giro più lungo, ${esc(b.longest.day)} (${nf(b.longest.ascent_m)} m D+)</div></div>
+          ${b.max_speed_kmh ? `<div><div class="mid">${nf(b.max_speed_kmh, 1)}<small>km/h</small></div><div class="lbl">velocità massima, ${esc(b.max_speed_ride.day)}</div></div>` : ""}
+          <div><div class="mid">${nf(b.hours)}<small>h</small></div><div class="lbl">in sella, rulli compresi</div></div>
+        </div>
+        ${tot > b.ascent_m + 500 ? `<p>Con camminate ed escursioni il dislivello sale a <strong>${nf(tot)} m</strong>: ${nf(tot / 8849, 2)} Everest.</p>` : ""}
+        ${b.excluded && b.excluded.length ? `<div class="note">Esclus${b.excluded.length === 1 ? "a" : "e"} dai record: ${b.excluded.map((x) => esc(x.day)).join(", ")} (potenza stimata non credibile: e-bike o quote del GPS?)</div>` : ""}`]);
+    }
+    // 5. salite
+    if (S.climbs && S.climbs.n) {
+      const c = S.climbs, big = c.biggest, fast = c.fastest;
+      out.push(["g4", `
+        <div class="kicker">Le salite</div>
+        <div class="big" data-count="${c.n}">0</div>
+        <p><strong>salite</strong> scalate (${nf(c.unique)} diverse), per <strong>${nf(c.gain_m)} m</strong> guadagnati in salita.</p>
+        ${pathSvg(big.path)}
+        <p>La più grande: <strong>${nf(big.gain_m)} m</strong> in ${nf(big.length_km, 1)} km al ${nf(big.grade, 1)}%,
+          ${esc(big.day)}, in ${big.minutes} minuti.</p>
+        ${fast && fast !== big ? `<p>La più veloce: <strong>${nf(fast.vam)} m/h</strong> di VAM, ${esc(fast.day)} (${nf(fast.gain_m)} m al ${nf(fast.grade, 1)}%).</p>` : ""}`]);
+    }
+    // 6. motore
+    if (S.engine && (S.engine.best20_w || S.engine.ftp_last)) {
+      const e = S.engine;
+      const ftpLine = e.ftp_first && e.ftp_last && e.ftp_first !== e.ftp_last
+        ? `<p>FTP ${e.ftp_source}: da <strong>${e.ftp_first} W</strong> a <strong>${e.ftp_last} W</strong>.</p>`
+        : e.ftp_last ? `<p>FTP ${e.ftp_source}: <strong>${e.ftp_last} W</strong>.</p>` : "";
+      out.push(["g5", `
+        <div class="kicker">Il motore</div>
+        ${e.best20_w ? `<div class="big" data-count="${e.best20_w}">0<small>W</small></div>
+        <p>il tuo <strong>miglior 20 minuti</strong> misurato, ${esc(e.best20_ride.day)} (${esc(e.best20_ride.name)}).</p>` : ""}
+        <div class="grid">
+          ${e.peak_w ? `<div><div class="mid">${nf(e.peak_w)}<small>W</small></div><div class="lbl">picco di potenza, ${esc(e.peak_ride.day)}</div></div>` : ""}
+          <div><div class="mid">${nf(e.n_power_rides)}</div><div class="lbl">uscite con la potenza misurata</div></div>
+        </div>
+        ${ftpLine}`]);
+    }
+    // 7. nuoto
+    if (S.swim && S.swim.n) {
+      const s = S.swim;
+      const pbs = (s.pbs || []).map((p) => `<li><span>${esc(p.label)}</span><span><strong>${esc(p.best)}</strong>${p.gain_s ? ` · −${nf(p.gain_s, 1)}"` : ""}</span></li>`).join("");
+      out.push(["g6", `
+        <div class="kicker">In acqua</div>
+        <div class="big" data-count="${s.km}" data-dec="1">0<small>km</small></div>
+        <p>a nuoto in <strong>${plural(s.n, "nuotata", "nuotate")}</strong>${s.n_ow ? `, di cui <strong>${s.n_ow} in acque libere</strong> (${nf(s.km_ow, 1)} km)` : ""}.
+          La più lunga: <strong>${nf(s.longest.km, 2)} km</strong>, ${esc(s.longest.day)}.</p>
+        ${pbs ? `<p style="margin-top:6px"><strong>Record al corso</strong> (e quanto hai limato nell'anno):</p><ul class="list">${pbs}</ul>` : ""}`]);
+    }
+    // 8. a piedi e corpo libero
+    if (S.walk || S.strength) {
+      const w = S.walk, st = S.strength;
+      out.push(["g9", `
+        <div class="kicker">Il resto</div>
+        ${w ? `<div class="big" data-count="${w.km}">0<small>km</small></div>
+        <p>a piedi in <strong>${plural(w.n, "camminata", "camminate")}</strong>${w.ascent_m ? `, con ${nf(w.ascent_m)} m di dislivello` : ""}.</p>` : ""}
+        ${st ? `<div class="grid"><div><div class="mid">${st.n}</div><div class="lbl">sedute di corpo libero</div></div>
+          <div><div class="mid">${nf(st.hours, 1)}<small>h</small></div><div class="lbl">di forza e mobilità</div></div></div>` : ""}`]);
+    }
+    // 9. costanza
+    if (S.habits) {
+      const h = S.habits;
+      const slot = { mattina: "uno da mattina", pomeriggio: "uno da pomeriggio", sera: "uno da sera" }[h.fav_slot] || "";
+      out.push(["g7", `
+        <div class="kicker">La costanza</div>
+        <div class="big" data-count="${h.active_weeks}">0<small>/ ${h.weeks_elapsed}</small></div>
+        <p><strong>settimane attive</strong>${h.week_streak >= 4 ? `, di cui <strong>${h.week_streak} di fila</strong>` : ""}.</p>
+        <ul class="list">
+          <li><span>Giorni con almeno un'attività</span><strong>${h.active_days}</strong></li>
+          <li><span>Giorni di fila, al massimo</span><strong>${h.day_streak}</strong></li>
+          <li><span>Il tuo giorno</span><strong>il ${esc(h.fav_weekday)}</strong></li>
+          ${slot ? `<li><span>Sei…</span><strong>${slot}</strong></li>` : ""}
+          ${h.earliest ? `<li><span>La sveglia più presto</span><strong>${h.earliest.time} · ${esc(h.earliest.day)}</strong></li>` : ""}
+          ${h.program ? `<li><span>Sedute del programma fatte</span><strong>${h.program.done} su ${h.program.total}</strong></li>` : ""}
+        </ul>`]);
+    }
+    // 10. corpo, passi, sonno
+    const g = S.google || {};
+    if (S.body || g.steps || g.sleep) {
+      const b = S.body;
+      const d = b ? b.weight_delta : null;
+      out.push(["g8", `
+        <div class="kicker">Il corpo</div>
+        ${b ? `<div class="big">${d > 0 ? "+" : d < 0 ? "−" : ""}${nf(Math.abs(d), 1)}<small>kg</small></div>
+        <p>da <strong>${nf(b.weight_from, 1)}</strong> a <strong>${nf(b.weight_to, 1)} kg</strong>
+          (dal ${fmtD(b.from)}${b.from_source ? ", " + esc(b.from_source) : ""}).
+          ${b.fat_from && b.fat_to ? `Massa grassa ${nf(b.fat_from, 1)}% → <strong>${nf(b.fat_to, 1)}%</strong>${b.fat_since ? ` (bilancia, dal ${fmtD(b.fat_since)})` : ""}.` : ""}</p>` : ""}
+        <div class="grid">
+          ${g.steps ? `<div><div class="mid">${g.steps.total >= 1e6 ? `${nf(g.steps.total / 1e6, 2)}<small>mln</small>` : nf(g.steps.total)}</div><div class="lbl">passi dal ${fmtD(g.steps.from)} · ${nf(g.steps.avg)} al giorno</div></div>` : ""}
+          ${g.sleep ? `<div><div class="mid">${nf(g.sleep.avg_h, 1)}<small>h</small></div><div class="lbl">di sonno a notte (${g.sleep.nights} notti)</div></div>` : ""}
+        </div>`]);
+    }
+    // 11. AI
+    out.push(["g10", `<div id="aiBox" style="display:contents"><div class="kicker">L'anno in una frase</div>
+      <div class="spin"></div><p>Il coach sta scrivendo il tuo titolo dell'anno…</p></div>`]);
+    // 12. riepilogo + immagine
+    out.push(["g11", `<div class="kicker">Da condividere</div>
+      <canvas class="preview" id="card" width="1080" height="1920"></canvas>
+      <div class="btns" style="justify-content:center">
+        <button class="btn" id="share" type="button">Condividi</button>
+        <button class="btn ghost" id="save" type="button">Salva immagine</button>
+      </div>
+      <div class="note" style="text-align:center">${S.partial ? `Numeri aggiornati al ${fmtD(S.generated)}.` : ""}
+        <a href="#" id="redo" style="color:inherit">Rifai il titolo</a></div>`]);
+    return out;
+  }
+
+  function fmtD(iso) {
+    const d = new Date(iso + "T12:00:00");
+    return d.toLocaleDateString("it-IT", { day: "numeric", month: "long" });
+  }
+
+  function pathSvg(path) {
+    if (!path || path.length < 2) return "";
+    const lat = path.map((p) => p[0]), lng = path.map((p) => p[1]);
+    const k = Math.cos(lat[0] * Math.PI / 180);
+    const xs = lng.map((v) => v * k), minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minY = Math.min(...lat), maxY = Math.max(...lat);
+    const span = Math.max(maxX - minX, maxY - minY) || 1, W = 300, H = 150, pad = 10;
+    const sc = Math.min((W - 2 * pad) / (maxX - minX || span), (H - 2 * pad) / (maxY - minY || span));
+    const ox = (W - (maxX - minX) * sc) / 2, oy = (H - (maxY - minY) * sc) / 2;
+    const pts = xs.map((x, i) => `${(ox + (x - minX) * sc).toFixed(1)},${(H - oy - (lat[i] - minY) * sc).toFixed(1)}`);
+    return `<svg class="path" viewBox="0 0 ${W} ${H}"><polyline points="${pts.join(" ")}" fill="none" stroke="#fff"
+      stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <circle cx="${pts[0].split(",")[0]}" cy="${pts[0].split(",")[1]}" r="6" fill="#fff" opacity=".6"/>
+      <circle cx="${pts.at(-1).split(",")[0]}" cy="${pts.at(-1).split(",")[1]}" r="7" fill="#fff"/></svg>`;
+  }
+
+  // ---------------------------------------------------------------- navigazione
+  function render() {
+    document.getElementById("loading").remove();
+    const bars = document.getElementById("bars");
+    build().forEach(([bg, html], i) => {
+      const s = el("section", "slide " + bg, html);
+      deck.appendChild(s);
+      slides.push(s);
+      bars.appendChild(el("i", "", "<b></b>"));
+    });
+    show(0);
+  }
+
+  function show(i) {
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, j) => s.classList.toggle("on", j === cur));
+    [...document.querySelectorAll(".bars i")].forEach((b, j) => b.classList.toggle("done", j <= cur));
+    const s = slides[cur];
+    s.querySelectorAll("[data-count]").forEach(countUp);
+    requestAnimationFrame(() => {
+      s.querySelectorAll(".fill[data-w]").forEach((f) => { f.style.width = f.dataset.w + "%"; });
+      s.querySelectorAll(".months i[data-h]").forEach((f) => { f.style.height = f.dataset.h + "%"; });
+    });
+    if (s.querySelector("#aiBox")) loadAI();
+    if (s.querySelector("#card")) drawCard();
+  }
+
+  function countUp(e) {
+    const to = Number(e.dataset.count), dec = Number(e.dataset.dec || 0);
+    const t0 = performance.now(), dur = 900;
+    const tick = (t) => {
+      const k = Math.min(1, (t - t0) / dur), v = to * (1 - Math.pow(1 - k, 3));
+      e.firstChild.nodeValue = nf(k < 1 ? v : to, dec);
+      if (k < 1) requestAnimationFrame(tick);
+    };
+    if (!e.firstChild || e.firstChild.nodeType !== 3) e.prepend(document.createTextNode("0"));
+    requestAnimationFrame(tick);
+  }
+
+  // tocco: terzo sinistro indietro, il resto avanti (non sui bottoni e sui link)
+  deck.addEventListener("click", (e) => {
+    if (!slides.length || e.target.closest("a, button, canvas, .top")) return;
+    const r = deck.getBoundingClientRect();
+    show(cur + (e.clientX - r.left < r.width / 3 ? -1 : 1));
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" || e.key === " ") show(cur + 1);
+    if (e.key === "ArrowLeft") show(cur - 1);
+  });
+  let x0 = null;
+  deck.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  deck.addEventListener("touchend", (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 50) show(cur + (dx < 0 ? 1 : -1));
+  });
+
+  // ---------------------------------------------------------------- AI
+  let aiLoading = false;
+  async function loadAI(refresh = false) {
+    if ((AI && !refresh) || aiLoading) { if (AI) fillAI(); return; }
+    aiLoading = true;
+    try {
+      const r = await fetch(`/api/wrapped/${YEAR}/ai${refresh ? "?refresh=1" : ""}`, { method: "POST" });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.error || "errore");
+      AI = d;
+      fillAI();
+      if (slides[cur].querySelector("#card")) drawCard();
+    } catch (err) {
+      const box = document.getElementById("aiBox");
+      if (box) box.innerHTML = `<div class="kicker">L'anno in una frase</div><p>Non sono riuscito a scrivere il titolo (${esc(err.message)}).</p>
+        <div class="btns"><button class="btn" type="button" id="aiRetry">Riprova</button></div>`;
+      const b = document.getElementById("aiRetry");
+      if (b) b.onclick = () => loadAI(true);
+    } finally { aiLoading = false; }
+  }
+
+  function fillAI() {
+    const box = document.getElementById("aiBox");
+    if (!box || !AI) return;
+    box.innerHTML = `<div class="kicker">L'anno in una frase</div><h1></h1><p class="sub"></p><div class="hl"></div><p class="end"></p>`;
+    box.querySelector("h1").textContent = AI.titolo || "";
+    box.querySelector(".sub").textContent = AI.sottotitolo || "";
+    const hl = box.querySelector(".hl");
+    (AI.highlights || []).forEach((h) => { const d = el("div"); d.textContent = h; hl.appendChild(d); });
+    box.querySelector(".end").textContent = AI.chiusura || "";
+  }
+
+  // ---------------------------------------------------------------- immagine
+  function drawCard() {
+    const c = document.getElementById("card");
+    if (!c) return;
+    const x = c.getContext("2d"), W = 1080, H = 1920, t = S.totals;
+    const g = x.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, "#ff4d8d"); g.addColorStop(.45, "#6b2bd9"); g.addColorStop(1, "#0d0a2e");
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.fillStyle = "rgba(255,255,255,.08)";
+    x.beginPath(); x.arc(W * .85, H * .12, 360, 0, Math.PI * 2); x.fill();
+    const font = (w, s) => `${w} ${s}px Inter, system-ui, sans-serif`;
+    x.fillStyle = "rgba(255,255,255,.75)"; x.font = font(700, 34);
+    x.fillText("IL MIO ANNO SPORTIVO", 90, 170);
+    x.fillStyle = "#fff"; x.font = font(900, 210);
+    x.fillText(String(YEAR), 80, 370);
+    let y = 470;
+    if (AI && AI.titolo) {
+      x.font = font(800, 64);
+      y = wrap(x, AI.titolo, 90, y, W - 180, 76) + 10;
+    }
+    const cells = [
+      [nf(t.n), "attività"], [nf(t.hours), "ore"],
+      ...(S.bike ? [[nf(S.bike.km), "km in bici"], [nf(S.bike.ascent_m), "m di dislivello in bici"]] : []),
+      ...(S.swim ? [[nf(S.swim.km, 1), "km a nuoto"]] : []),
+      ...(S.habits ? [[`${S.habits.active_weeks}/${S.habits.weeks_elapsed}`, "settimane attive"]] : []),
+    ].slice(0, 6);
+    const top = Math.max(y + 40, 680);
+    cells.forEach(([v, l], i) => {
+      const cx = 90 + (i % 2) * 470, cy = top + Math.floor(i / 2) * 250;
+      x.fillStyle = "#fff"; x.font = font(900, 112); x.fillText(v, cx, cy + 100);
+      x.fillStyle = "rgba(255,255,255,.78)"; x.font = font(600, 36); x.fillText(l, cx, cy + 168);
+    });
+    let fy = top + Math.ceil(cells.length / 2) * 250 + 40;
+    if (S.sports && S.sports[0]) {
+      x.fillStyle = "rgba(255,255,255,.78)"; x.font = font(600, 36);
+      x.fillText("Sport dell'anno", 90, fy);
+      x.fillStyle = "#fff"; x.font = font(800, 64); x.fillText(S.sports[0].label, 90, fy + 74);
+      fy += 150;
+    }
+    if (S.climbs && S.climbs.biggest && fy < H - 260) {
+      x.fillStyle = "rgba(255,255,255,.78)"; x.font = font(600, 36);
+      x.fillText(`${S.climbs.n} salite · la più grande ${nf(S.climbs.biggest.gain_m)} m`, 90, fy);
+    }
+    x.fillStyle = "rgba(255,255,255,.6)"; x.font = font(700, 32);
+    x.fillText(S.partial ? `OpenFit · aggiornato al ${fmtD(S.generated)}` : "OpenFit", 90, H - 90);
+  }
+
+  function wrap(x, text, left, y, maxW, lh) {
+    const words = String(text).split(/\s+/);
+    let line = "";
+    for (const w of words) {
+      const test = line ? line + " " + w : w;
+      if (x.measureText(test).width > maxW && line) { x.fillText(line, left, y); line = w; y += lh; }
+      else line = test;
+    }
+    if (line) { x.fillText(line, left, y); y += lh; }
+    return y;
+  }
+
+  function cardBlob() {
+    return new Promise((res) => document.getElementById("card").toBlob(res, "image/png"));
+  }
+
+  deck.addEventListener("click", async (e) => {
+    const id = e.target.id;
+    if (id === "save") {
+      const b = await cardBlob(), a = document.createElement("a");
+      a.href = URL.createObjectURL(b); a.download = `openfit-${YEAR}.png`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+    } else if (id === "share") {
+      const b = await cardBlob(), f = new File([b], `openfit-${YEAR}.png`, { type: "image/png" });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) {
+        try { await navigator.share({ files: [f], title: `Il mio ${YEAR}` }); } catch (_) { /* annullato */ }
+      } else {
+        document.getElementById("save").click();
+      }
+    } else if (id === "redo") {
+      e.preventDefault();
+      AI = null; await loadAI(true); drawCard();
+    }
+  });
+
+  // ---------------------------------------------------------------- avvio
+  fetch(`/api/wrapped/${YEAR}`).then((r) => r.json()).then((d) => {
+    S = d.stats; AI = d.ai;
+    if (!S.totals || !S.totals.n) {
+      document.getElementById("loading").innerHTML = `<h2>Nessuna attività nel ${YEAR}</h2><p><a href="/" style="color:#fff">Torna alla dashboard</a></p>`;
+      return;
+    }
+    document.fonts.ready.then(render);
+  }).catch(() => {
+    document.getElementById("loading").innerHTML = "<p>Non riesco a caricare i dati. Ricarica la pagina.</p>";
+  });
+})();
+</script>
+</body>
+</html>

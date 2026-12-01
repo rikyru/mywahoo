@@ -30,6 +30,14 @@
   È ora di ricaricare — poi aggiorna il saldo in <a href="/settings#credito">Impostazioni</a>.</div>
 {% endif %}
 
+{% if wrapped_year %}
+<a class="wrapped-banner" href="/wrapped/{{ wrapped_year }}">
+  <span class="wb-year">{{ wrapped_year }}</span>
+  <span><strong>Il tuo {{ wrapped_year }}</strong> è pronto: numeri, record e highlights dell'anno</span>
+  <span class="wb-go">Guarda →</span>
+</a>
+{% endif %}
+
 {% if body and (body.weigh_due or body.measure_due) %}
 <div class="alert ok">⚖️
   {% if body.weigh_due %}<strong>Pesati</strong>{% if body.days_since_weigh is not none %} (ultima pesata {{ body.days_since_weigh }} gg fa){% endif %}{% endif %}

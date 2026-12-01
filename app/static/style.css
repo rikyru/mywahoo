@@ -817,3 +817,11 @@ a.chip:hover { background: var(--card-hover); text-decoration: none; }
   font-size: 12px; font-weight: 400; color: var(--muted); margin-top: 2px; }
 
 #g-prova-out { white-space: pre-wrap; font: inherit; margin: 0 0 8px; }
+
+/* ---------- banner «Il tuo anno» (dicembre/gennaio) ---------- */
+.wrapped-banner { display: flex; align-items: center; gap: 14px; margin: .9rem 0; padding: .8rem 1rem;
+  border-radius: var(--radius-sm); color: #fff; text-decoration: none;
+  background: linear-gradient(110deg, #ff4d8d 0%, #6b2bd9 60%, #2a1670 100%); }
+.wrapped-banner:hover { text-decoration: none; filter: brightness(1.08); }
+.wrapped-banner .wb-year { font-weight: 900; font-size: 1.5rem; letter-spacing: -.03em; }
+.wrapped-banner .wb-go { margin-left: auto; font-weight: 700; white-space: nowrap; }
