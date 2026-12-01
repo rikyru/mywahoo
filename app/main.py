@@ -1385,6 +1385,12 @@ def _index_climbs(session, w: Workout) -> None:
     for old in session.exec(select(ClimbEffort).where(
             ClimbEffort.workout_id == w.id)).all():
         session.delete(old)
+    if google_health.is_ebike(w.sub_sport):
+        # e-bike: il motore spinge, salite e 20' stimato non sono dell'atleta
+        w.best20_w = None
+        w.climbs_indexed = True
+        session.add(w)
+        return
     streams = fitmod.load_streams(w.id)
     # rulli con app (MyWhoosh, Zwift): il GPS è quello del mondo virtuale, niente
     # salite né segmenti; resta il 20' per l'FTP
@@ -3866,7 +3872,10 @@ def workout_edit_form(request: Request, workout_id: int):
             raise HTTPException(404, "Attività non trovata")
         sports = _sport_options(session)
     return templates.TemplateResponse(request, "workout_edit.html", {
-        "w": w, "sports": sports, "default_rpe": formmod.sport_rpe(w.sport)})
+        "w": w, "sports": sports, "default_rpe": formmod.sport_rpe(w.sport),
+        "is_bike": google_health._sport_family(w.sport) == "bike"
+        and not google_health.is_indoor_bike(f"{w.sport} {w.sub_sport}"),
+        "is_ebike": google_health.is_ebike(w.sub_sport)})
 
 
 @app.post("/workout/{workout_id}/edit", dependencies=[Depends(require_auth)])
@@ -3874,7 +3883,7 @@ def workout_edit(workout_id: int, name: str = Form(""), sport: str = Form(""),
                  distance_km: str = Form(""), ascent_m: str = Form(""),
                  moving_min: str = Form(""), avg_hr: str = Form(""),
                  avg_power: str = Form(""), calories: str = Form(""),
-                 notes: str = Form(""), rpe: str = Form("")):
+                 notes: str = Form(""), rpe: str = Form(""), ebike: str = Form("")):
     def num(s):
         try:
             return float(s) if s.strip() != "" else None
@@ -3900,6 +3909,17 @@ def workout_edit(workout_id: int, name: str = Form(""), sport: str = Form(""),
         w.calories = num(calories)
         w.notes = notes.strip()
         w.rpe = num(rpe)
+        # e-bike sì/no: cambia salite, 20' e record della bici -> si ricalcolano
+        if google_health._sport_family(w.sport) == "bike":
+            was = google_health.is_ebike(w.sub_sport)
+            if ebike and not was:
+                w.sub_sport = "E-Bike"
+            elif not ebike and was:
+                w.sub_sport = ""
+            if bool(ebike) != was:
+                _index_climbs(session, w)
+                _FTP_CACHE.clear()
+                _PR_CACHE.clear()
         w.updated_at = datetime.utcnow()
         session.add(w)
         session.commit()
@@ -4110,7 +4130,7 @@ def _estimated_ftp() -> dict | None:
     best20, best5 = [], []
     real20, real5 = [], []        # uscite con potenza MISURATA (rulli smart, misuratore)
     for r in rides:
-        if google_health._sport_family(r.sport) != "bike":
+        if google_health._sport_family(r.sport) != "bike" or google_health.is_ebike(r.sub_sport):
             continue
         s = fitmod.load_streams(r.id)
         if not s:
@@ -4161,7 +4181,7 @@ def _personal_records() -> list[dict]:
         ws = list(session.exec(select(Workout)))
         climbs = list(session.exec(select(ClimbEffort).where(ClimbEffort.kind == "climb")))
     fam = google_health._sport_family
-    rides = [w for w in ws if fam(w.sport) == "bike"]
+    rides = [w for w in ws if fam(w.sport) == "bike" and not google_health.is_ebike(w.sub_sport)]
     runs = [w for w in ws if fam(w.sport) == "run"]
     recs: list[dict] = []
 

@@ -262,6 +262,17 @@ def is_indoor_bike(label: str) -> bool:
     return _sport_family(s) == "bike" and any(k in s for k in _INDOOR_KEYS)
 
 
+_EBIKE_KEYS = ("e-bike", "ebike", "e bike", "e_bike", "pedalata assistita")
+
+
+def is_ebike(label: str) -> bool:
+    """Bici a pedalata assistita (sub_sport «E-Bike», o «E Bike Fitness» dal FIT):
+    conta come bici per km e carico, ma la potenza stimata dal GPS non è dell'atleta,
+    quindi niente FTP, salite e record."""
+    s = (label or "").lower()
+    return any(k in s for k in _EBIKE_KEYS)
+
+
 def canonical_sport(label: str) -> str:
     """The one label the app stores and shows per sport family ("Bici",
     "Cycling", "Biking", "Ciclismo" -> "Ciclismo"; rulli/spinning -> "Ciclismo

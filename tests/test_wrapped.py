@@ -67,3 +67,19 @@ def test_empty_year():
     s = _stats([_w((5, 1), "Cycling", 10)])
     assert wrapped.compute(2025, [], [], [], [], [], [], date(2026, 12, 1))["totals"]["n"] == 0
     assert s["prev"] is None
+
+
+def test_ebike_counts_for_km_but_not_for_records():
+    from app import google_health
+    assert google_health.is_ebike("E-Bike") and google_health.is_ebike("E Bike Fitness")
+    assert not google_health.is_ebike("Road")
+    eb = _w((8, 10), "Cycling", 17, asc=502, sub_sport="E-Bike", max_speed_ms=15)
+    normal = _w((10, 3), "Cycling", 40, asc=300, best20_w=150, max_speed_ms=13.8)
+    climb = ClimbEffort(workout_id=eb.id, date=eb.start_date, gain_m=289, length_m=3425,
+                        avg_grade=8.4, time_s=1132, vam=919, start_lat=45.0, start_lng=7.0,
+                        top_lat=45.02, top_lng=7.01)
+    s = _stats([eb, normal], [climb])
+    assert s["bike"]["km"] == 57 and s["bike"]["n_ebike"] == 1
+    assert s["bike"]["excluded"][0]["ebike"] is True
+    assert "climbs" not in s                                   # l'unica salita era in e-bike
+    assert s["bike"]["max_speed_kmh"] == round(13.8 * 3.6, 1)

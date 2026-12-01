@@ -163,7 +163,7 @@
           <div><div class="mid">${nf(b.hours)}<small>h</small></div><div class="lbl">in sella, rulli compresi</div></div>
         </div>
         ${tot > b.ascent_m + 500 ? `<p>Con camminate ed escursioni il dislivello sale a <strong>${nf(tot)} m</strong>: ${nf(tot / 8849, 2)} Everest.</p>` : ""}
-        ${b.excluded && b.excluded.length ? `<div class="note">Esclus${b.excluded.length === 1 ? "a" : "e"} dai record: ${b.excluded.map((x) => esc(x.day)).join(", ")} (potenza stimata non credibile: e-bike o quote del GPS?)</div>` : ""}`]);
+        ${exclNote(b.excluded || [])}`]);
     }
     // 5. salite
     if (S.climbs && S.climbs.n) {
@@ -260,6 +260,15 @@
       <div class="note" style="text-align:center">${S.partial ? `Numeri aggiornati al ${fmtD(S.generated)}.` : ""}
         <a href="#" id="redo" style="color:inherit">Rifai il titolo</a></div>`]);
     return out;
+  }
+
+  function exclNote(ex) {
+    const eb = ex.filter((x) => x.ebike), odd = ex.filter((x) => !x.ebike);
+    const days = (l) => l.map((x) => esc(x.day)).join(", ");
+    const parts = [];
+    if (eb.length) parts.push(`${eb.length === 1 ? "il giro" : "i giri"} in e-bike (${days(eb)}) contano per i km ma non per salite e record`);
+    if (odd.length) parts.push(`esclus${odd.length === 1 ? "o" : "i"} dai record ${days(odd)}: potenza stimata non credibile`);
+    return parts.length ? `<div class="note">${parts.join("; ").replace(/^./, (c) => c.toUpperCase())}.</div>` : "";
   }
 
   function fmtD(iso) {

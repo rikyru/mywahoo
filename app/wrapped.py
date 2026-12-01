@@ -81,13 +81,14 @@ def year_workouts(workouts: list, year: int) -> list:
 def implausible_ids(ws: list) -> set:
     """Uscite in bici il cui 20' STIMATO è fuori scala rispetto al miglior 20'
     misurato (rulli/misuratore) dell'anno."""
+    ebikes = {w.id for w in ws if family(w) == "bike" and google_health.is_ebike(w.sub_sport)}
     real = [w.best20_w for w in ws if w.best20_w and w.avg_power
             and family(w) in ("bike", "bike_indoor")]
     if not real:
-        return set()
+        return ebikes
     ref = max(real)
-    return {w.id for w in ws if family(w) == "bike" and not w.avg_power
-            and w.best20_w and w.best20_w > ref * IMPLAUSIBLE_X}
+    return ebikes | {w.id for w in ws if family(w) == "bike" and not w.avg_power
+                     and w.best20_w and w.best20_w > ref * IMPLAUSIBLE_X}
 
 
 def _streaks(days: set[date]) -> int:
@@ -180,7 +181,9 @@ def compute(year: int, workouts: list, climbs: list, weighins: list[dict],
                           "km": round((climbiest.distance_m or 0) / 1000, 1)},
             "max_speed_kmh": round(fastest.max_speed_ms * 3.6, 1) if fastest else None,
             "max_speed_ride": _wref(fastest) if fastest else None,
-            "excluded": [_wref(w) for w in bikes if w.id in bad],
+            "excluded": [{**_wref(w), "ebike": google_health.is_ebike(w.sub_sport)}
+                         for w in bikes if w.id in bad],
+            "n_ebike": sum(1 for w in bikes if google_health.is_ebike(w.sub_sport)),
         }
 
     # ---- salite (solo uscite credibili)

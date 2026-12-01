@@ -18,6 +18,12 @@
         {% for s in sports %}<option value="{{ s }}">{% endfor %}
       </datalist>
     </label>
+    {% if is_bike %}
+    <label class="nw-full" style="flex-direction:row;align-items:center;gap:.5rem">
+      <input type="checkbox" name="ebike" value="1" {% if is_ebike %}checked{% endif %}>
+      E-bike (pedalata assistita): conta per km e carico, non per FTP, salite e record
+    </label>
+    {% endif %}
     <label>Distanza (km)
       <input type="number" step="0.01" name="distance_km"
              value="{{ '%.2f'|format(w.distance_m / 1000) if w.distance_m else '' }}">
