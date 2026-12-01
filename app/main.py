@@ -2183,6 +2183,12 @@ async def _nightly_recompute_loop() -> None:
                 logger.info("Nightly target recompute pushed=%s", ok)
         except Exception as e:  # noqa: BLE001
             logger.warning("Nightly recompute failed: %s", e)
+        # dicembre e gennaio: passi/sonno/peso dell'anno da Google pronti per «Il tuo anno»
+        if date.today().month in (12, 1):
+            try:
+                await _wrapped_google(_wrapped_year_default(), refresh=True)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("Wrapped Google refresh failed: %s", e)
 
 
 async def _generate_and_store_plan(goal: str, n_days: int, start_d) -> int | None:
@@ -3425,7 +3431,7 @@ async def webhook_body(request: Request, background: BackgroundTasks):
 
 # ---------------------------------------------------------------- il tuo anno (Wrapped)
 
-_WRAPPED_TTL = timedelta(hours=6)
+_WRAPPED_TTL = timedelta(hours=24)
 
 
 def _wrapped_year_default(today: date | None = None) -> int:
@@ -3434,15 +3440,35 @@ def _wrapped_year_default(today: date | None = None) -> int:
     return today.year - 1 if today.month == 1 else today.year
 
 
-async def _wrapped_stats(year: int, refresh: bool = False) -> dict:
-    """Numeri dell'anno (cache: 6 h per l'anno in corso, per sempre per quelli chiusi:
-    passi e sonno da Google costano parecchie chiamate)."""
-    key, today = f"wrapped:{year}", date.today()
+async def _wrapped_google(year: int, refresh: bool = False) -> dict | None:
+    """Passi, sonno e peso dell'anno da Google: ~40 s di chiamate, quindi in cache
+    (24 h per l'anno in corso, rinfrescati di notte; per sempre per quelli chiusi)."""
+    key, today = f"wrapped-google:{year}", date.today()
     with Session(engine) as session:
         hit = session.get(PeriodSummary, key)
     if hit and not refresh and (year < today.year
                                 or datetime.utcnow() - hit.created_at < _WRAPPED_TTL):
-        return json.loads(hit.content)
+        return _jl(hit.content, {}) or None
+    g_end = min(date(year, 12, 31), today)
+    if (today - g_end).days > 400:          # Google non va così indietro
+        return None
+    try:
+        ov = await google_health.fetch_year_highlights(date(year, 1, 1), g_end)
+    except google_health.GoogleHealthError as e:
+        logger.info("Wrapped: Google non disponibile (%s)", e)
+        return _jl(hit.content, {}) or None if hit else None
+    with Session(engine) as session:
+        row = session.get(PeriodSummary, key) or PeriodSummary(key=key, content="")
+        row.content, row.model, row.created_at = json.dumps(ov), "google", datetime.utcnow()
+        session.add(row)
+        session.commit()
+    return ov
+
+
+async def _wrapped_stats(year: int, refresh: bool = False) -> dict:
+    """Numeri dell'anno: quelli di OpenFit ricalcolati ogni volta (pochi ms), quelli
+    di Google dalla cache."""
+    today = date.today()
     _ensure_climbs_indexed()
     with Session(engine) as session:
         ws = list(session.exec(select(Workout)))
@@ -3451,21 +3477,8 @@ async def _wrapped_stats(year: int, refresh: bool = False) -> dict:
         plan = list(session.exec(select(PlanSession).where(PlanSession.kind == "planned")))
     stats = wrappedmod.compute(year, ws, climbs, bodycomp.daily_weighins(rows),
                                swimmod.events(_swim_rows()), _ftp_series(), plan, today)
-    # passi, sonno e peso da Google (solo quello che serve: il pacchetto salute
-    # completo su un anno ci mette minuti); Google tiene i dati da quando è collegato
-    g_start, g_end = date(year, 1, 1), min(date(year, 12, 31), today)
-    if stats["totals"]["n"] and (today - g_end).days < 400:
-        try:
-            ov = await google_health.fetch_year_highlights(g_start, g_end)
-        except google_health.GoogleHealthError as e:
-            logger.info("Wrapped: Google non disponibile (%s)", e)
-            ov = None
-        stats = wrappedmod.add_google(stats, ov)
-    with Session(engine) as session:
-        row = session.get(PeriodSummary, key) or PeriodSummary(key=key, content="")
-        row.content, row.model, row.created_at = json.dumps(stats), "stats", datetime.utcnow()
-        session.add(row)
-        session.commit()
+    if stats["totals"]["n"]:
+        stats = wrappedmod.add_google(stats, await _wrapped_google(year, refresh))
     return stats
 
 
