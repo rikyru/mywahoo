@@ -40,7 +40,10 @@ WORKOUT_TYPES = {
     13: "Biking (mountain)", 14: "Biking (recumbent)", 15: "Biking (road)",
     16: "Biking (track)", 17: "Biking (motocycling)", 18: "FE (general)",
     19: "FE (treadmill)", 20: "FE (elliptical)", 21: "FE (bike)", 22: "FE (rower)",
-    23: "FE (climber)", 25: "Swimming (lap)", 26: "Swimming (open water)",
+    # 26 = "open water" secondo Wahoo, ma le app collegate (es. fitness_app_id 1085)
+    # lo usano anche per la piscina: senza FIT/GPS non si può sapere, quindi nuoto
+    # generico. Col FIT arriva il sub_sport vero ("Open Water" / "Lap Swimming").
+    23: "FE (climber)", 25: "Swimming (lap)", 26: "Swimming",
     27: "Snowboarding", 28: "Skiing", 29: "Skiing (downhill)", 30: "Skiing (cross country)",
     31: "Skating", 32: "Skating (ice)", 33: "Skating (inline)", 34: "Long Board",
     35: "Sailing", 36: "Windsurfing", 37: "Canoeing", 38: "Kayaking", 39: "Rowing",

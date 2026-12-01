@@ -83,3 +83,10 @@ def test_ebike_counts_for_km_but_not_for_records():
     assert s["bike"]["excluded"][0]["ebike"] is True
     assert "climbs" not in s                                   # l'unica salita era in e-bike
     assert s["bike"]["max_speed_kmh"] == round(13.8 * 3.6, 1)
+
+
+def test_wahoo_open_water_type_without_fit_is_a_plain_swim():
+    from app import wahoo
+    pool = _w((3, 18), wahoo.WORKOUT_TYPES[26], 1.7, h=1.6)          # corso, niente FIT
+    ow = _w((8, 14), "Swimming", 0.74, h=0.2, sub_sport="Open Water")  # col FIT: GPS vero
+    assert wrapped.family(pool) == "swim" and wrapped.family(ow) == "swim_ow"
