@@ -29,7 +29,7 @@ def test_sport_families_merge_labels():
           _w((4, 4), "Nuoto", 1.0), _w((4, 5), "Swimming (open water)", 0.8),
           _w((4, 6), "Ciclismo indoor", 25, avg_power=150, best20_w=160)]
     fams = {e["key"]: e["n"] for e in _stats(ws)["sports"]}
-    assert fams == {"bike": 2, "swim": 2, "swim_ow": 1, "bike_indoor": 1}
+    assert fams == {"bike": 3, "swim": 3}                     # rulli e acque libere nel loro sport
 
 
 def test_implausible_ride_counts_for_km_but_not_for_records():

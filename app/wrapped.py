@@ -164,8 +164,9 @@ def compute(year: int, workouts: list, climbs: list, weighins: list[dict],
                  "hike": "Escursioni",
                  "strength": "Corpo libero", "other": "Altro"}
     by_fam: dict = {}
+    fam_names.update({"bike": "Bici", "swim": "Nuoto"})     # rulli e acque libere nel loro sport
     for w in ws:
-        f = family(w)
+        f = {"bike_indoor": "bike", "swim_ow": "swim"}.get(family(w), family(w))
         e = by_fam.setdefault(f, {"key": f, "label": fam_names.get(f, f), "n": 0,
                                   "hours": 0.0, "km": 0.0})
         e["n"] += 1
