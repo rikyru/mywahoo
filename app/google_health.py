@@ -262,6 +262,26 @@ def is_indoor_bike(label: str) -> bool:
     return _sport_family(s) == "bike" and any(k in s for k in _INDOOR_KEYS)
 
 
+def wahoo_minutes(w) -> float | None:
+    """Durata in minuti dichiarata da Wahoo (raw_summary), per le attività senza FIT."""
+    import json
+    try:
+        m = (json.loads(w.raw_summary or "{}").get("workout") or {}).get("minutes")
+        return float(m) if m else None
+    except (TypeError, ValueError, AttributeError):
+        return None
+
+
+def duration_ok(w, google_s) -> bool:
+    """Google può ritoccare la durata di un'attività Wahoo (secondi esatti) ma non
+    stravolgerla: l'orologio registra spesso solo un pezzo (camminata dell'11/8:
+    48 min su 102) o tutto il tempo in piscina (corso: 100 min su 70)."""
+    m = wahoo_minutes(w)
+    if not m or not google_s:
+        return True
+    return abs(float(google_s) / 60 - m) <= max(5.0, 0.25 * m)
+
+
 _EBIKE_KEYS = ("e-bike", "ebike", "e bike", "e_bike", "pedalata assistita")
 
 
@@ -656,9 +676,9 @@ async def enrich_workouts(max_pages: int = 8) -> int:
             for field in ("distance_m", "avg_hr", "calories", "ascent_m", "avg_speed_ms"):
                 if best[field]:
                     setattr(wk, field, best[field])
-            if best["moving_s"]:
+            if best["moving_s"] and duration_ok(wk, best["moving_s"]):
                 wk.moving_s = int(best["moving_s"])
-            if best["duration_s"]:
+            if best["duration_s"] and duration_ok(wk, best["duration_s"]):
                 wk.duration_s = int(best["duration_s"])
             wk.updated_at = dt.utcnow()
             session.add(wk)
@@ -741,10 +761,12 @@ async def enrich_workouts(max_pages: int = 8) -> int:
                     changed = True
             # Wahoo only has whole minutes here; Google times are exact
             if match["moving_s"] and workout.moving_s == workout.duration_s \
-                    and int(match["moving_s"]) != workout.moving_s:
+                    and int(match["moving_s"]) != workout.moving_s \
+                    and duration_ok(workout, match["moving_s"]):
                 workout.moving_s = int(match["moving_s"])
                 changed = True
-            if match["duration_s"] and int(match["duration_s"]) != workout.duration_s:
+            if match["duration_s"] and int(match["duration_s"]) != workout.duration_s \
+                    and duration_ok(workout, match["duration_s"]):
                 workout.duration_s = int(match["duration_s"])
                 changed = True
             if changed:

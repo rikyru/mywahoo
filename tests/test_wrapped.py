@@ -101,3 +101,16 @@ def test_hikes_are_split_from_walks():
     assert s["hike"]["n"] == 2 and s["hike"]["ascent_m"] == 808
     assert s["hike"]["top"]["ascent_m"] == 680
     assert s["walk"]["n"] == 2
+
+
+def test_google_cannot_rewrite_wahoo_duration():
+    import json
+    from app import google_health as g
+    w = Workout(id=1, start_date=datetime(2026, 8, 11, 8, 12), sport="Walking",
+                raw_summary=json.dumps({"workout": {"minutes": 102}}))
+    assert not g.duration_ok(w, 48 * 60)          # l'orologio ne ha registrato solo un pezzo
+    assert g.duration_ok(w, 101.5 * 60)           # ritocco ai secondi: ok
+    pool = Workout(id=2, start_date=datetime(2026, 3, 18), sport="Swimming",
+                   raw_summary=json.dumps({"workout": {"minutes": 68}}))
+    assert not g.duration_ok(pool, 101 * 60)      # tutto il tempo in piscina
+    assert g.duration_ok(Workout(id=3, start_date=datetime(2026, 1, 1)), 3600)   # niente Wahoo
