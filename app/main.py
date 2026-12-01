@@ -3451,12 +3451,12 @@ async def _wrapped_stats(year: int, refresh: bool = False) -> dict:
         plan = list(session.exec(select(PlanSession).where(PlanSession.kind == "planned")))
     stats = wrappedmod.compute(year, ws, climbs, bodycomp.daily_weighins(rows),
                                swimmod.events(_swim_rows()), _ftp_series(), plan, today)
-    # Google restituisce ~200 giorni: passi, sonno e peso solo per quella parte dell'anno
-    g_start = max(date(year, 1, 1), today - timedelta(days=198))
-    g_end = min(date(year, 12, 31), today)
-    if g_start <= g_end and stats["totals"]["n"]:
+    # passi, sonno e peso da Google (solo quello che serve: il pacchetto salute
+    # completo su un anno ci mette minuti); Google tiene i dati da quando è collegato
+    g_start, g_end = date(year, 1, 1), min(date(year, 12, 31), today)
+    if stats["totals"]["n"] and (today - g_end).days < 400:
         try:
-            ov = await google_health.fetch_health_overview(g_start, g_end)
+            ov = await google_health.fetch_year_highlights(g_start, g_end)
         except google_health.GoogleHealthError as e:
             logger.info("Wrapped: Google non disponibile (%s)", e)
             ov = None

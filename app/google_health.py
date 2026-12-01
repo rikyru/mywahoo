@@ -1099,6 +1099,36 @@ def _wellness_series(metrics: dict, nights: list) -> list[dict]:
     return out
 
 
+async def fetch_year_highlights(start_date, end_date) -> dict:
+    """Solo passi, sonno e peso per il riepilogo dell'anno: fetch_health_overview su
+    un anno scarica anche calorie (blocchi da 14 giorni) e metriche che qui non
+    servono e ci mette minuti. Ogni parte è a sé (timeout, scope mancante)."""
+    import asyncio
+    from datetime import date
+
+    span = (date.today() - start_date).days + 2
+    s_iso, e_iso = start_date.isoformat(), end_date.isoformat()
+    out: dict = {"metrics": {}, "body": {}, "sleep": []}
+
+    async def part(coro):
+        try:
+            return await asyncio.wait_for(coro, timeout=45)
+        except (GoogleHealthError, asyncio.TimeoutError) as e:
+            logger.info("Google (riepilogo anno): %s", e or "timeout")
+            return None
+
+    steps = await part(_daily_rollup("steps", "steps", "countSum", span, max_span=90, cast=int))
+    if steps:
+        out["metrics"]["steps"] = {"series": [p for p in steps if s_iso <= p["date"] <= e_iso]}
+    w = await part(_body_series("weight", "weight", "weightGrams", 0.001, 1, min(span * 4, 1000)))
+    if w:
+        out["body"]["weight"] = {"series": [p for p in w if s_iso <= p["date"] <= e_iso]}
+    sl = await part(_sleep_episodes(span, max_pages=min(40, 4 + span // 10)))
+    if sl:
+        out["sleep"] = [n for n in sl[0] if s_iso <= n["date"] <= e_iso]
+    return out
+
+
 async def fetch_health_overview(start_date=None, end_date=None) -> dict:
     """Aggregate the daily health metrics, body composition and sleep for the
     window [start_date, end_date] (dates; default last 30 days). Missing
