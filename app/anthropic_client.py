@@ -1003,9 +1003,10 @@ Dalla descrizione di un allenamento di nuoto (scritta dall'atleta) estrai le par
 fatte SOLO DI GAMBE (tavoletta, pinne solo gambe, "gambe"...): l'orologio non le
 conta perché le braccia stanno ferme. Rispondi SOLO con JSON valido, senza testo
 attorno né code fence:
-{"serie": [{"testo": "la serie come l'ha scritta l'atleta, breve", "ripetute": intero,
-  "metri": metri fatti di sole gambe (se una ripetuta è metà gambe e metà nuotata
-  completa, es. "andata gambe ritorno completo", conta solo la metà di gambe),
+{"serie": [{"testo": "la serie come l'ha scritta l'atleta, breve", "ripetute": intero
+  (es. 4 in "4x50"), "metri_ripetuta": metri di UNA ripetuta (50 in "4x50"),
+  "quota_gambe": 1 se ogni ripetuta è tutta di gambe, 0.5 se metà gambe e metà
+  nuotata completa (es. "andata gambe ritorno completo"),
   "forti": quante ripetute sono a intensità alta (se alterna forte/piano o
   progressione/lento, solo le forti; altrimenti uguale a ripetute)}],
  "altro_senza_vasche": "altre parti a braccia ferme o fuori dalle vasche normali (es.
@@ -1018,7 +1019,17 @@ async def swim_kick_sets(notes: str) -> dict | None:
     d = _json_object(await _call_claude(SWIM_KICK_PROMPT, notes[:3000]))
     if not isinstance(d, dict):
         return None
-    serie = [s for s in (d.get("serie") or []) if isinstance(s, dict)]
+    serie = []
+    for s in d.get("serie") or []:
+        if not isinstance(s, dict):
+            continue
+        try:       # i metri li conta il codice: l'AI a volte dà quelli di una ripetuta sola
+            reps, each = int(s.get("ripetute") or 0), float(s.get("metri_ripetuta") or 0)
+            quota = min(1.0, max(0.0, float(s.get("quota_gambe") or 1)))
+        except (TypeError, ValueError):
+            continue
+        serie.append({"testo": str(s.get("testo") or ""), "ripetute": reps,
+                      "metri": round(reps * each * quota), "forti": int(s.get("forti") or reps)})
     return {"serie": serie, "altro_senza_vasche": d.get("altro_senza_vasche") or None}
 
 

@@ -4106,7 +4106,7 @@ async def workout_kick(workout_id: int):
         w = session.get(Workout, workout_id)
     if not w or not (w.notes or "").strip():
         return JSONResponse({})
-    h = hashlib.sha1(w.notes.strip().encode()).hexdigest()[:12]
+    h = "v2-" + hashlib.sha1(w.notes.strip().encode()).hexdigest()[:12]      # v2: metri contati dal codice
     key = f"swimkick:{workout_id}"
     with Session(engine) as session:
         row = session.get(PeriodSummary, key)
