@@ -1009,8 +1009,10 @@ attorno né code fence:
   nuotata completa (es. "andata gambe ritorno completo"),
   "forti": quante ripetute sono a intensità alta (se alterna forte/piano o
   progressione/lento, solo le forti; altrimenti uguale a ripetute)}],
- "altro_senza_vasche": "altre parti a braccia ferme o fuori dalle vasche normali (es.
-  prove cronometrate, partenze dal blocco), brevi, oppure null"}
+ "altro_senza_vasche": "altre parti che l'orologio può non aver contato, brevi: a
+  braccia ferme o fuori dalle vasche normali (prove cronometrate, partenze dal
+  blocco) e le serie con le pinne non di sole gambe (es. \\"4x75 con le pinne\\");
+  oppure null"}
 Se non ci sono parti di sole gambe: "serie": []. Non inventare: usa solo il testo."""
 
 
