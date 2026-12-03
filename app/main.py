@@ -4097,6 +4097,37 @@ SWIM_STROKES = {"freestyle": "SL", "backstroke": "DO", "breaststroke": "RA",
                 "butterfly": "DE", "drill": "tec", "mixed": "mx", "im": "mx"}
 
 
+@app.get("/api/workout/{workout_id}/kick", dependencies=[Depends(require_auth)])
+async def workout_kick(workout_id: int):
+    """Serie di sole gambe lette dalla descrizione (AI, una volta per testo: in cache),
+    da incrociare con le ripetute senza vasche viste dal battito."""
+    import hashlib
+    with Session(engine) as session:
+        w = session.get(Workout, workout_id)
+    if not w or not (w.notes or "").strip():
+        return JSONResponse({})
+    h = hashlib.sha1(w.notes.strip().encode()).hexdigest()[:12]
+    key = f"swimkick:{workout_id}"
+    with Session(engine) as session:
+        row = session.get(PeriodSummary, key)
+    hit = _jl(row.content, {}) if row else {}
+    if hit.get("hash") == h:
+        return JSONResponse(hit)
+    try:
+        d = await anthropic_client.swim_kick_sets(w.notes.strip())
+    except anthropic_client.AnthropicError as e:
+        return JSONResponse({"error": str(e)}, status_code=502)
+    if d is None:
+        return JSONResponse({"error": "risposta non valida"}, status_code=502)
+    d = {**d, "hash": h, "metri": int(sum(s.get("metri") or 0 for s in d["serie"]))}
+    with Session(engine) as session:
+        row = session.get(PeriodSummary, key) or PeriodSummary(key=key, content="")
+        row.content, row.model, row.created_at = json.dumps(d), "ai", datetime.utcnow()
+        session.add(row)
+        session.commit()
+    return JSONResponse(d)
+
+
 def swim_lap_marks(laps: list, start: datetime) -> list:
     """Ripetute del nuoto per il grafico: {a, b, swim, dist, st, lens:[{a, b, st}]},
     tempi in secondi dall'inizio. Le vasche sono consecutive dentro la ripetuta

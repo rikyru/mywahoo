@@ -131,6 +131,31 @@
   <p class="swim-unseen">🦵 <strong>≈ {{ unseen.min }} min in {{ unseen.n }} ripetut{{ 'a' if unseen.n == 1 else 'e' }} senza vasche registrate</strong>:
     probabili gambe con la tavoletta o esercizi. A braccia ferme l'orologio non conta le vasche,
     ma il battito sale: nel grafico sono le fasce arancioni.</p>
+  {% if w.notes %}
+  <p class="swim-unseen muted" id="kickDesc" hidden></p>
+  <script>
+  (async () => {
+    const box = document.getElementById("kickDesc"), N = {{ unseen.n }}, LAP_M = {{ laps_summary.distance_m if laps_summary else 0 }};
+    const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    try {
+      const d = await (await fetch("/api/workout/{{ w.id }}/kick")).json();
+      if (!d || d.error) return;
+      const serie = d.serie || [];
+      let html = "";
+      if (serie.length) {
+        const forti = serie.reduce((a, s) => a + (s.forti || s.ripetute || 0), 0);
+        html = `📝 Dalla tua descrizione: ${serie.map((s) => `<strong>${esc(s.testo)}</strong>`).join(" · ")}
+          → <strong>${d.metri} m di sole gambe</strong>.
+          Il battito vede ${N} ripetut${N === 1 ? "a" : "e"}${forti ? (N === forti ? `: tornano con le ${forti} forti` : ` (nella descrizione le forti sono ${forti}: i tratti lenti, o con le pinne, alzano poco il battito)`) : ""}.
+          ${LAP_M && d.metri ? `Con le gambe la seduta fa <strong>${LAP_M + d.metri} m</strong> invece di ${LAP_M}.` : ""}`;
+      } else if (d.altro_senza_vasche) {
+        html = `📝 Dalla tua descrizione: niente gambe, ma <strong>${esc(d.altro_senza_vasche)}</strong>: le fasce arancioni sono quelle.`;
+      }
+      if (html) { box.innerHTML = html; box.hidden = false; }
+    } catch (_) { /* senza AI resta la riga del battito */ }
+  })();
+  </script>
+  {% endif %}
   {% endif %}
   <div class="table-scroll">
     <table class="laps-bike laps-swim">
