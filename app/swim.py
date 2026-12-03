@@ -8,6 +8,57 @@ STYLES = {"libero": "Stile libero", "dorso": "Dorso", "rana": "Rana",
 MEDLEY_ORDER = ["delfino", "dorso", "rana", "libero"]
 
 
+# ---------------------------------------------------------------- lavoro senza vasche
+# L'orologio conta le vasche dal movimento del polso: a braccia ferme (gambe con la
+# tavoletta, alcuni esercizi) non vede niente e quel tempo finisce tra le «pause».
+# Il cuore invece lo vede: in una pausa vera la FC scende, in una ripetuta di gambe
+# risale. Si cercano, nei buchi tra le ripetute, salite nette della FC fino a
+# un'intensità da allenamento.
+GAP_MIN_S = 90          # buchi più corti: recupero tra le ripetute
+BIN_S = 20              # FC media su finestre di 20 s (il sensore ottico in acqua è rumoroso)
+RISE_BPM = 12           # salita minima dal minimo precedente
+NEAR_LAP_BPM = 15       # il picco deve arrivare vicino alla FC delle vasche
+MIN_BOUT_S = 40
+
+
+def unseen_work(intervals: list[tuple[float, float]], t: list, hr: list) -> list[dict]:
+    """Ripetute fatte senza vasche registrate (probabili gambe o esercizi), dal battito.
+    `intervals`: (inizio, fine) delle ripetute registrate, in secondi dall'inizio;
+    `t`, `hr`: flusso della FC. -> [{a, b, peak_hr, from_hr}] in secondi."""
+    pts = [(x, h) for x, h in zip(t or [], hr or []) if h]
+    if not pts or not intervals:
+        return []
+    iv = sorted(intervals)
+    in_lap = sorted(h for x, h in pts if any(a <= x <= b for a, b in iv))
+    if not in_lap:
+        return []
+    ref = in_lap[len(in_lap) // 2]
+    out = []
+    for (_, end), (start, _) in zip(iv, iv[1:]):
+        if start - end < GAP_MIN_S:
+            continue
+        bins = []
+        k = end
+        while k < start:
+            v = [h for x, h in pts if k <= x < min(k + BIN_S, start)]
+            if v:
+                bins.append((k, sum(v) / len(v)))
+            k += BIN_S
+        lo_i = 0
+        for i in range(1, len(bins)):
+            if bins[i][1] < bins[lo_i][1]:
+                lo_i = i
+            is_peak = (i == len(bins) - 1 or bins[i + 1][1] < bins[i][1]) and bins[i][1] >= bins[i - 1][1]
+            rise = bins[i][1] - bins[lo_i][1]
+            if is_peak and lo_i < i and rise >= RISE_BPM and bins[i][1] >= ref - NEAR_LAP_BPM:
+                a, b = bins[lo_i][0], min(bins[i][0] + BIN_S, start)
+                if b - a >= MIN_BOUT_S:
+                    out.append({"a": round(a, 1), "b": round(b, 1), "peak_hr": round(bins[i][1]),
+                                "from_hr": round(bins[lo_i][1])})
+                lo_i = i            # il prossimo minimo si cerca dopo questo picco
+    return out
+
+
 def parse_time(text) -> float | None:
     """'1:23.45', "1'23\"45", '1.23.45', '83.4', '83,4' -> secondi. None se illeggibile."""
     s = str(text or "").strip().replace(",", ".").replace("''", '"')

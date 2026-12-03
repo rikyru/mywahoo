@@ -4025,6 +4025,7 @@ def workout_detail(request: Request, workout_id: int):
 
     # Bande dei giri sul grafico + deriva FC dentro i blocchi di lavoro (bici)
     lap_marks = []
+    unseen = None          # nuoto: ripetute senza vasche (dal battito)
     if laps and is_bike and streams and w.start_date and laps[0].get("start"):
         drift = fitmod.block_drift(laps, streams, w.start_date,
                                    min_power=0.75 * zones_ftp if zones_ftp else 0)
@@ -4038,6 +4039,12 @@ def workout_detail(request: Request, workout_id: int):
         # Nuoto: ogni ripetuta con le sue vasche (tempo e stile di ognuna), così sul
         # grafico della FC si vedono vasche, stili e pause
         lap_marks = swim_lap_marks(laps, w.start_date)
+        # ripetute senza vasche (gambe con la tavoletta, esercizi): le vede solo il battito
+        bouts = swimmod.unseen_work([(m["a"], m["b"]) for m in lap_marks],
+                                    streams.get("t"), streams.get("hr"))
+        lap_marks += [{**b, "kick": True} for b in bouts]
+        if bouts:
+            unseen = {"n": len(bouts), "min": round(sum(b["b"] - b["a"] for b in bouts) / 60)}
 
     laps_summary = None
     if laps and is_bike:
@@ -4076,7 +4083,7 @@ def workout_detail(request: Request, workout_id: int):
         "lap_marks_json": json.dumps(lap_marks),
         "has_drift": any(lp.get("drift") for lp in (laps or []) if isinstance(lp, dict)),
         "ride_vo2max": ride_vo2max, "ride_vo2max_cat": _vo2max_category(ride_vo2max),
-        "laps": laps, "laps_summary": laps_summary,
+        "laps": laps, "laps_summary": laps_summary, "unseen": unseen,
         "analysis_html": md.markdown(analysis.content, extensions=["tables"]) if analysis else None,
         "analysis_date": analysis.created_at if analysis else None,
         "message": request.query_params.get("msg"),

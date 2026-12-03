@@ -825,3 +825,5 @@ a.chip:hover { background: var(--card-hover); text-decoration: none; }
 .wrapped-banner:hover { text-decoration: none; filter: brightness(1.08); }
 .wrapped-banner .wb-year { font-weight: 900; font-size: 1.5rem; letter-spacing: -.03em; }
 .wrapped-banner .wb-go { margin-left: auto; font-weight: 700; white-space: nowrap; }
+.swim-unseen { margin: .2rem 0 .8rem; padding: .55rem .8rem; border-radius: var(--radius-sm);
+  background: rgba(249, 115, 22, .10); border: 1px solid rgba(249, 115, 22, .3); font-size: .9rem; }
