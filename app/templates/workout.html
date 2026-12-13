@@ -96,7 +96,7 @@
           <td>{{ lp.avg_cadence or '—' }}</td>
           <td>{{ lp.avg_hr or '—' }}{% if lp.max_hr %} <span class="muted">/ {{ lp.max_hr }}</span>{% endif %}</td>
           {% if has_drift %}<td>{% if lp.drift %}<strong class="{{ 'bal-ok' if lp.drift.deriva_pct < 3 else ('bal-over' if lp.drift.deriva_pct < 5 else 'bal-under') }}">{{ '%+.1f'|format(lp.drift.deriva_pct) }}%</strong>
-            <span class="muted">{{ lp.drift.fc_inizio }}→{{ lp.drift.fc_fine }}</span>{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
+            <span class="muted">{{ lp.drift.fc_inizio }}→{{ lp.drift.fc_fine }}</span>{% if lp.drift.esclusi_finali_s %}<span class="muted" title="Watt in salita nel finale (rilancio): esclusi gli ultimi {{ (lp.drift.esclusi_finali_s // 60)|int }}:{{ '%02d'|format(lp.drift.esclusi_finali_s % 60) }} dal confronto"> *</span>{% endif %}{% else %}<span class="muted">—</span>{% endif %}</td>{% endif %}
         </tr>
       {% endfor %}
       </tbody>
@@ -121,7 +121,8 @@
   {% if zones_ftp %}<p class="muted">% FTP sui watt medi del giro, con l'FTP attuale ({{ zones_ftp }} W). FC: media / max.
     {% if has_drift %}<strong>Deriva FC</strong> nei blocchi di lavoro (≥ 5′): quanto sale la FC a parità di watt
     tra prima e seconda metà, esclusi i primi 2′ — <span class="bal-ok">&lt; 3% in controllo</span>,
-    <span class="bal-over">3–5% fatica</span>, <span class="bal-under">&gt; 5% al limite</span>.{% endif %}</p>{% endif %}
+    <span class="bal-over">3–5% fatica</span>, <span class="bal-under">&gt; 5% al limite</span>.
+    {% if laps|selectattr('drift')|selectattr('drift.esclusi_finali_s')|list %}<span class="muted">* rilancio finale escluso dal confronto (watt non costanti).</span>{% endif %}{% endif %}</p>{% endif %}
 </section>
 {% endif %}
 {% elif laps %}

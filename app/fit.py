@@ -523,13 +523,19 @@ STEADY_VI = 1.05      # oltre, la potenza è "a blocchi" e la deriva cardiaca no
 BLOCK_MIN_S = 300        # un blocco sotto i 5′ è troppo corto per leggere la deriva
 HR_SETTLE_S = 120        # i primi 2′ di un blocco la FC sta ancora salendo: esclusi
 STEADY_BLOCK_W = 0.05    # le due metà del blocco devono avere watt entro ±5%
+FINAL_CUT_STEP_S = 30    # rilancio finale: si accorcia la finestra a passi di 30″
+FINAL_CUT_MAX = 0.25     # ...fino a un quarto del blocco al massimo
 
 
 def block_drift(laps: list, streams: dict, start: datetime, min_power: float = 0) -> dict:
     """Deriva cardiaca DENTRO ogni blocco di lavoro (giri ≥ 5′ con watt medi ≥
     min_power): rapporto FC/W della prima metà contro la seconda, dopo i primi 2′.
     È il disaccoppiamento che ha senso nelle sedute a intervalli.
-    -> {i: {"deriva_pct", "fc_inizio", "fc_fine", "w_inizio", "w_fine"}}."""
+    Se le due metà non hanno watt costanti per un rilancio finale (es. lo sprint
+    negli ultimi minuti di un test da 20′), la finestra si accorcia dalla fine, a
+    passi di 30″ e al massimo di un quarto del blocco, finché torna costante: la
+    coda in volata non è deriva. Un test in progressione resta escluso.
+    -> {i: {"deriva_pct", "fc_inizio", "fc_fine", "w_inizio", "w_fine", "esclusi_finali_s"}}."""
     t, pw, hr = streams.get("t") or [], streams.get("power") or [], streams.get("hr") or []
     out = {}
     for lp in laps:
@@ -537,19 +543,30 @@ def block_drift(laps: list, streams: dict, start: datetime, min_power: float = 0
                 or (lp.get("avg_power") or 0) < min_power:
             continue
         a0 = (datetime.fromisoformat(lp["start"]) - start).total_seconds()
-        a, b = a0 + HR_SETTLE_S, a0 + lp["time_s"]
-        mid = (a + b) / 2
-        h1 = [(h, p) for ti, h, p in zip(t, hr, pw) if h and p and a <= ti < mid]
-        h2 = [(h, p) for ti, h, p in zip(t, hr, pw) if h and p and mid <= ti < b]
-        if len(h1) < 20 or len(h2) < 20:
-            continue
-        f1, f2 = (sum(h for h, _ in h1) / len(h1), sum(h for h, _ in h2) / len(h2))
-        w1, w2 = (sum(p for _, p in h1) / len(h1), sum(p for _, p in h2) / len(h2))
-        if abs(w2 / w1 - 1) > STEADY_BLOCK_W:
-            continue                 # watt non costanti (es. test in progressione): non è deriva
-        out[lp.get("i")] = {"deriva_pct": round(((f2 / w2) / (f1 / w1) - 1) * 100, 1),
-                            "fc_inizio": round(f1), "fc_fine": round(f2),
-                            "w_inizio": round(w1), "w_fine": round(w2)}
+        a, b_full = a0 + HR_SETTLE_S, a0 + lp["time_s"]
+        pts = [(ti, h, p) for ti, h, p in zip(t, hr, pw) if h and p and a <= ti < b_full]
+        max_cut = min(lp["time_s"] * FINAL_CUT_MAX, b_full - a - (BLOCK_MIN_S - HR_SETTLE_S))
+        cut = 0
+        while cut <= max_cut:
+            b = b_full - cut
+            mid = (a + b) / 2
+            h1 = [(h, p) for ti, h, p in pts if ti < mid]
+            h2 = [(h, p) for ti, h, p in pts if mid <= ti < b]
+            if len(h1) < 20 or len(h2) < 20:
+                break
+            f1, f2 = (sum(h for h, _ in h1) / len(h1), sum(h for h, _ in h2) / len(h2))
+            w1, w2 = (sum(p for _, p in h1) / len(h1), sum(p for _, p in h2) / len(h2))
+            # col taglio la tolleranza si stringe: la volata deve uscire tutta, non
+            # solo quanto basta a rientrare nel ±5% (la FC in ritardo darebbe deriva < 0)
+            if abs(w2 / w1 - 1) <= (STEADY_BLOCK_W if cut == 0 else STEADY_BLOCK_W / 2):
+                out[lp.get("i")] = {"deriva_pct": round(((f2 / w2) / (f1 / w1) - 1) * 100, 1),
+                                    "fc_inizio": round(f1), "fc_fine": round(f2),
+                                    "w_inizio": round(w1), "w_fine": round(w2),
+                                    "esclusi_finali_s": int(cut)}
+                break
+            if w2 < w1:
+                break                # watt in calo: tagliare la fine non aiuta
+            cut += FINAL_CUT_STEP_S  # watt non costanti: prova senza la coda finale
     return out
 
 
