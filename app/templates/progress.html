@@ -116,6 +116,10 @@
       <p class="muted">Carico cronico stimato dalla FC: la base di forma costruita.</p></div>
     <div class="chart-card"><h4>Volume cumulato</h4><canvas id="volChart" height="150"></canvas>
       <p class="muted">Ore in bici accumulate dall'inizio della stagione.</p></div>
+    <div class="chart-card"><h4>Nuoto: passo a stile libero</h4><canvas id="swimPaceChart" height="150"></canvas>
+      <p class="muted">Media per seduta delle sole vasche a stile libero (dal FIT, senza pause né gambe). Più in alto = più veloce.</p></div>
+    <div class="chart-card"><h4>Nuoto: 100 stile libero</h4><canvas id="swim100Chart" height="150"></canvas>
+      <p class="muted">Tempi cronometrati al corso (<a href="/progress/swim">prove</a>). Più in alto = più veloce.</p></div>
   </div>
 </section>
 
@@ -141,7 +145,8 @@ function monthLabel(doy) {
   const d = new Date(2025, 0, 1); d.setDate(doy);
   return d.toLocaleDateString("it-IT", { month: "short" });
 }
-function overlayChart(canvasId, metric, yTitle) {
+const mmss = (v) => Math.floor(v / 60) + ":" + String(Math.round(v % 60)).padStart(2, "0");
+function overlayChart(canvasId, metric, yTitle, opt = {}) {
   const c = document.getElementById(canvasId);
   if (!c) return;
   const data = OV[metric] || {};
@@ -151,16 +156,18 @@ function overlayChart(canvasId, metric, yTitle) {
     type: "line",
     data: { datasets: [
       { label: "" + PREV, data: prev.map(p => ({ x: p.doy, y: p.value })),
-        borderColor: "#8a97a9", borderDash: [5, 4], pointRadius: 0, borderWidth: 1.6, tension: .2 },
+        borderColor: "#8a97a9", borderDash: [5, 4], pointRadius: opt.points ? 3 : 0, borderWidth: 1.6, tension: .2 },
       { label: "" + CUR, data: cur.map(p => ({ x: p.doy, y: p.value })),
         borderColor: "#4c8dff", backgroundColor: "rgba(76,141,255,.12)", fill: true,
-        pointRadius: 0, borderWidth: 2.4, tension: .2 },
+        pointRadius: opt.points ? 3 : 0, borderWidth: 2.4, tension: .2 },
     ] },
     options: { parsing: false,
-      plugins: { legend: { position: "bottom" } },
+      plugins: { legend: { position: "bottom" },
+                 tooltip: opt.time ? { callbacks: { label: (c) => c.dataset.label + ": " + mmss(c.parsed.y) } } : {} },
       scales: { x: { type: "linear", min: 1, max: 366,
                      ticks: { maxTicksLimit: 8, callback: (v) => monthLabel(v) } },
-                y: { title: { display: true, text: yTitle } } },
+                y: { title: { display: true, text: yTitle }, reverse: !!opt.time,
+                     ticks: opt.time ? { callback: (v) => mmss(v) } : {} } },
       animation: false, responsive: true },
   });
 }
@@ -168,6 +175,8 @@ overlayChart("eftpChart", "eftp", "watt");
 overlayChart("effChart", "efficiency", "VAM/battito");
 overlayChart("ctlChart", "ctl", "CTL");
 overlayChart("volChart", "volume", "ore cumulate");
+overlayChart("swimPaceChart", "swim_pace", "min/100 m", { time: true, points: true });
+overlayChart("swim100Chart", "swim_100", "tempo", { time: true, points: true });
 
 const genBtn = document.getElementById("genReport");
 if (genBtn) genBtn.addEventListener("click", async () => {

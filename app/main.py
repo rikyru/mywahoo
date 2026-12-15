@@ -1706,6 +1706,38 @@ def _climb_predictions(segments: list, params) -> dict | None:
             "wkg_now": round(ftp_now / kg_now, 2), "wkg_goal": round(ftp_goal / kg_goal, 2)}
 
 
+def _swim_overlays(today) -> dict:
+    """Nuoto nel grafico d'andamento: passo a stile libero per seduta (dalle vasche
+    del FIT; i giri mancanti si leggono dal FIT e si salvano) e tempi cronometrati
+    dei 100 stile libero."""
+    pace_pts = []
+    with Session(engine) as session:
+        swims = [w for w in session.exec(select(Workout).order_by(Workout.start_date))
+                 if google_health._sport_family(w.sport) == "swim"]
+        for w in swims:
+            laps = None
+            if w.laps_json:
+                try:
+                    laps = json.loads(w.laps_json)
+                except (ValueError, TypeError):
+                    laps = None
+            if not laps and w.has_fit and w.fit_path:
+                try:
+                    laps = fitmod.parse_laps(w.fit_path)
+                except Exception:
+                    laps = None
+                if laps:
+                    w.laps_json = json.dumps(laps)
+                    session.add(w)
+            if laps and (p := swimmod.free_pace(laps)):
+                pace_pts.append({"date": w.start_date, "value": p})
+        session.commit()
+        t100 = [{"date": r.swum_on, "value": r.time_s} for r in session.exec(
+            select(SwimTime).where(SwimTime.style == "libero", SwimTime.distance_m == 100))]
+    return {"swim_pace": progressmod.align_by_season(pace_pts, today),
+            "swim_100": progressmod.align_by_season(t100, today)}
+
+
 def _bike_progress(today) -> dict:
     """Season-over-season cycling progress data: repeated-climb/segment PR board,
     this-vs-last overlays (aligned by day-of-season), and 'a oggi' volumes.
@@ -1769,6 +1801,7 @@ def _bike_progress(today) -> dict:
             eff_pts.append({"date": bike_date[wid], "value": round(vam / hr, 2)})
 
     overlays = {"eftp": progressmod.align_by_season(eftp_pts, today),
+                **_swim_overlays(today),
                 "ctl": progressmod.align_by_season(ctl_pts, today),
                 "efficiency": progressmod.align_by_season(eff_pts, today),
                 "volume": progressmod.cumulative_by_season(vol_pts, today)}

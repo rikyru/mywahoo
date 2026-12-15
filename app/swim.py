@@ -242,3 +242,24 @@ def ai_payload(evs: list[dict]) -> dict:
     return {"nota": "prove cronometrate al corso di nuoto (vasca corta salvo indicato); "
                     "tempi in m:ss.cc; 'tratti' = tempo di ogni tratto tra i passaggi",
             "gare": gare}
+
+
+def free_pace(laps: list[dict], min_lengths: int = 8) -> float | None:
+    """Passo medio a stile libero (s/100 m) di una seduta: solo le vasche attive a
+    stile libero (niente pause, gambe, altri stili). La lunghezza della vasca viene
+    dai giri (distanza / vasche). None se le vasche a stile sono troppo poche."""
+    t = m = 0.0
+    n = 0
+    for lap in laps or []:
+        lens = lap.get("lengths") or []
+        if not lens or not lap.get("distance_m"):
+            continue
+        pool = lap["distance_m"] / len(lens)
+        if not 15 <= pool <= 55:
+            continue
+        for x in lens:
+            if x.get("stroke") == "freestyle" and x.get("time_s"):
+                t += x["time_s"]
+                m += pool
+                n += 1
+    return round(t / m * 100, 1) if n >= min_lengths and m else None

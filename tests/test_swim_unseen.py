@@ -37,3 +37,12 @@ def test_easy_wiggle_far_below_lap_intensity_is_not_work():
     t, hr = _series([(0, 120, 150, 165), (120, 400, 165, 100), (400, 520, 100, 118),
                      (520, 1000, 118, 100), (1000, 1120, 150, 165)])
     assert unseen_work(LAPS, t, hr) == []
+
+
+def test_free_pace_only_freestyle_lengths():
+    from app.swim import free_pace
+    lap = lambda strokes, t: {"distance_m": 25 * len(strokes),
+                              "lengths": [{"stroke": s, "time_s": t} for s in strokes]}
+    laps = [lap(["freestyle"] * 8, 25.0), lap(["breaststroke"] * 4, 40.0)]
+    assert free_pace(laps) == 100.0          # 25 s per 25 m = 1:40/100
+    assert free_pace([lap(["freestyle"] * 4, 25.0)]) is None   # troppo poche vasche
