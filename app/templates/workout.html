@@ -443,6 +443,23 @@ if (streams) {
              borderColor: color, backgroundColor: color + "22", pointRadius: 0, borderWidth: 1.4,
              tension: .15, spanGaps: true, hidden: !on, fill: key === "alt" };
   });
+  // Nuoto: passo di ogni vasca (s/100 m) campionato sugli stessi istanti delle altre
+  // serie, così il tooltip lo mostra accanto alla FC; vuoto nelle pause
+  const mmss = v => Math.floor(v / 60) + ":" + String(Math.round(v % 60)).padStart(2, "0");
+  const swimLens = LAPS.filter(l => l.swim && l.lens && l.lens.length && l.dist)
+    .flatMap(l => l.lens.map(s => ({ a: s.a, b: s.b, pace: (s.b - s.a) / (l.dist / l.lens.length) * 100 })))
+    .filter(s => s.b > s.a && s.pace > 40 && s.pace < 400).sort((p, q) => p.a - q.a);
+  if (swimLens.length) {
+    let j = 0;
+    const pace = streams.t.map(t => {
+      while (j < swimLens.length && swimLens[j].b < t) j++;
+      return j < swimLens.length && swimLens[j].a <= t ? swimLens[j].pace : null;
+    });
+    metrics.push(["pace", "Passo vasca (/100 m)", "#22d3ee", null, true]);
+    datasets.push({ label: "Passo vasca (/100 m)", data: pace, yAxisID: "y_pace", borderColor: "#22d3ee",
+                    backgroundColor: "#22d3ee22", pointRadius: 0, borderWidth: 1.6, stepped: true,
+                    spanGaps: false, hidden: false, fill: false });
+  }
   const tEnd = streams.t[streams.t.length - 1];
   const scales = { x: { type: "linear", min: 0, max: tEnd, grid: { display: false },
                         ticks: { callback: v => fmtT(v) },
@@ -458,6 +475,8 @@ if (streams) {
     scales["y_" + key] = { position: j % 2 ? "right" : "left", display: "auto",
       grid: { drawOnChartArea: j === 0 }, ticks: { color }, title: { display: window.innerWidth > 640, text: label, color } };
   });
+  if (scales.y_pace) Object.assign(scales.y_pace, { reverse: true,   // in alto = più veloce
+    ticks: { color: "#22d3ee", callback: v => mmss(v) } });
   const STROKE_COL = { SL: "#4c8dff", DO: "#a78bfa", RA: "#34d399", DE: "#f59e0b", tec: "#9aa4b2", mx: "#22d3ee", "": "#4c8dff" };
   const STROKE_NAME = { SL: "stile libero", DO: "dorso", RA: "rana", DE: "delfino", tec: "tecnica", mx: "misti" };
   const SWIM = LAPS.some(l => l.swim);
@@ -524,7 +543,8 @@ if (streams) {
       interaction: { mode: "index", intersect: false }, scales,
       plugins: { legend: { position: "bottom", labels: { boxWidth: 14 } },
         tooltip: { callbacks: { title: it => fmtT(it[0].parsed.x),
-          label: it => it.dataset.label.split(" ·")[0] + ": " + (it.parsed.y == null ? "—" : Math.round(it.parsed.y)) } },
+          label: it => it.dataset.label.split(" ·")[0] + ": " + (it.parsed.y == null ? "—"
+            : it.dataset.yAxisID === "y_pace" ? mmss(it.parsed.y) : Math.round(it.parsed.y)) } },
         zoom: { limits: { x: { minRange: 60 } },
           pan: { enabled: true, mode: "x", modifierKey: FINE ? "shift" : null },
           zoom: { mode: "x", wheel: { enabled: true, modifierKey: "ctrl" }, pinch: { enabled: true },
